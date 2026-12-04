@@ -67,7 +67,11 @@ def checklist_rows(settings: Mapping[str, Any], today: datetime.date) -> tuple[l
         try:
             cards: list[dict[str, Any]] = source.cards(today)
         except (TaskListError, OSError) as exc:
-            message: str = exc.message if isinstance(exc, TaskListError) else f"{source.label}: cannot read the file"
+            message: str
+            if isinstance(exc, TaskListError):
+                message = exc.message
+            else:
+                message = f"{source.label}: cannot read the file"
             statuses.append({"id": source.id, "label": source.label, "ok": False, "error": message})
             continue
         statuses.append({"id": source.id, "label": source.label, "ok": True})
@@ -134,8 +138,10 @@ class Board:
             github: GitHubSource = self._github_source(settings)
             for card_id, entries in github.enrich(cards).items():
                 live[card_id] += entries
-            statuses.append({"id": github.id, "label": github.label, "ok": not github.last_error,
-                             **({"error": github.last_error} if github.last_error else {})})
+            github_status: dict[str, Any] = {"id": github.id, "label": github.label, "ok": not github.last_error}
+            if github.last_error:
+                github_status["error"] = github.last_error
+            statuses.append(github_status)
 
         if settings["workers"]["enabled"]:
             workers_source: WorkersSource = self._workers_source(settings)
@@ -144,8 +150,11 @@ class Board:
                 live[card_id] += entries
             linked: set[str] = {entry["worker_id"] for entries in live.values() for entry in entries if "worker_id" in entry}
             extra += [dict(card, source="workers", readonly=True) for card in workers_source.cards(workers, linked)]
-            statuses.append({"id": workers_source.id, "label": workers_source.label, "ok": not workers_source.last_error,
-                             **({"error": workers_source.last_error} if workers_source.last_error else {})})
+            workers_status: dict[str, Any] = {"id": workers_source.id, "label": workers_source.label,
+                                              "ok": not workers_source.last_error}
+            if workers_source.last_error:
+                workers_status["error"] = workers_source.last_error
+            statuses.append(workers_status)
 
         if settings["subagents_enabled"]:
             try:
@@ -161,11 +170,14 @@ class Board:
         items: list[dict[str, Any]] = []
         for card in cards:
             entries: list[dict[str, Any]] = live[card["id"]]
+            card_color: str = ""
+            if card["area"]:
+                card_color = area_color(settings, card["area"])
             items.append({
                 "id": card["id"],
                 "title": card["title"],
                 "area": card["area"],
-                "area_color": area_color(settings, card["area"]) if card["area"] else "",
+                "area_color": card_color,
                 "state": effective_state(card["state"], entries),
                 "stored_state": card["state"],
                 "next": card["next"],
@@ -179,7 +191,10 @@ class Board:
             })
         items.sort(key=lambda item: (STATE_ORDER.get(item["state"], 9), item["area"].lower()))
         for card in extra:
-            card.setdefault("area_color", area_color(settings, card["area"]) if card["area"] else "")
+            extra_color: str = ""
+            if card["area"]:
+                extra_color = area_color(settings, card["area"])
+            card.setdefault("area_color", extra_color)
             card.update(stored_state=card["state"], group="", date="", age_days=None, older=False, rev=0)
             items.append(card)
 
@@ -194,17 +209,25 @@ class Board:
                 when = f"since {row['date']} ({row['age_days']}d)"
             elif row["nudge"]:
                 when = f"nudge {row['nudge']}"
+            row_color: str = ""
+            if row["area"]:
+                row_color = area_color(settings, row["area"])
             items.append({
                 "id": row["id"], "title": row["title"], "area": row["area"],
-                "area_color": area_color(settings, row["area"]) if row["area"] else "",
+                "area_color": row_color,
                 "state": "open", "stored_state": "open", "next": row["next"], "detail": row["detail"],
                 "links": row["links"], "live": " · ".join(x for x in (row["label"], when) if x),
                 "source": row["source"], "readonly": False, "rev": 0,
                 "group": row["group"], "date": row["date"], "age_days": row["age_days"], "older": row["older"],
             })
 
+        generated_at: float
+        if self._clock:
+            generated_at = self._clock()
+        else:
+            generated_at = time.time()
         return {
-            "generated_at": self._clock() if self._clock else time.time(),
+            "generated_at": generated_at,
             "items": items,
             "sections": [{"id": entry["id"], "label": entry["label"]} for entry in settings["checklists"]],
             "sources": statuses,

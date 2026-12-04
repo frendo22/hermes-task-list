@@ -66,7 +66,9 @@ def run_child(args: list[str], env: Optional[dict[str, str]] = None) -> str:
         raise TaskListError("source_error", f"{args[0]} printed more than 2 MB")
     if done.returncode != 0:
         lines: list[str] = (done.stderr or b"").decode("utf-8", "replace").strip().splitlines()
-        first_line: str = lines[0][:200] if lines else f"exit {done.returncode}"
+        first_line: str = f"exit {done.returncode}"
+        if lines:
+            first_line = lines[0][:200]
         raise TaskListError("source_error", f"{args[0]} failed: {first_line}")
     return done.stdout.decode("utf-8", "replace")
 
@@ -181,7 +183,11 @@ class GitHubSource:
             raise TaskListError("source_error", "gh printed something that is not JSON") from exc
         checks: list[str] = [str(c.get("conclusion") or c.get("state") or c.get("status") or "").upper()
                              for c in data.get("statusCheckRollup") or [] if isinstance(c, dict)]
-        state: str = "draft" if data.get("isDraft") and data.get("state") == "OPEN" else str(data.get("state", "")).lower()
+        state: str
+        if data.get("isDraft") and data.get("state") == "OPEN":
+            state = "draft"
+        else:
+            state = str(data.get("state", "")).lower()
         return {"state": state, "ci": ci_summary(checks), "sha": str(data.get("headRefOid") or "")[:7]}
 
     def _via_api(self, owner: str, repo: str, number: int) -> dict[str, Any]:
@@ -192,8 +198,10 @@ class GitHubSource:
             state = "merged"
         elif pull.get("state") == "closed":
             state = "closed"
+        elif pull.get("draft"):
+            state = "draft"
         else:
-            state = "draft" if pull.get("draft") else "open"
+            state = "open"
         checks: list[str] = []
         if sha:
             runs: Any = self._get(f"{API_ROOT}/repos/{owner}/{repo}/commits/{sha}/check-runs?per_page=100", token)
@@ -215,7 +223,11 @@ class GitHubSource:
                 parsed = parse_pr_url(link.get("url", ""))
                 if not parsed:
                     continue
-                account: str = link.get("account") or (self.accounts[0] if self.accounts else "")
+                account: str = ""
+                if link.get("account"):
+                    account = link["account"]
+                elif self.accounts:
+                    account = self.accounts[0]
                 if account and not ACCOUNT_RE.fullmatch(account):
                     out.setdefault(card["id"], []).append({"text": "PR account invalid", "hint": None})
                     continue
@@ -230,12 +242,18 @@ class GitHubSource:
                     parts.append(facts["ci"])
                 if facts["sha"]:
                     parts.append(facts["sha"])
+                hint: Optional[str] = None
+                if facts["state"] == "merged":
+                    hint = "done"
                 out.setdefault(card["id"], []).append({
                     "text": " · ".join(parts),
-                    "hint": "done" if facts["state"] == "merged" else None,
+                    "hint": hint,
                     "pr": {"repo": f"{parsed[0]}/{parsed[1]}", "number": parsed[2], **facts},
                 })
-        self.last_error = first_error.message if first_error is not None else ""
+        if first_error is not None:
+            self.last_error = first_error.message
+        else:
+            self.last_error = ""
         return out
 
 

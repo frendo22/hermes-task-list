@@ -283,23 +283,45 @@ function LiveLine({ text }) {
   return jsx('div', {
     className: 'mt-0.5 text-[0.6875rem]',
     style: { color: 'var(--ui-text-tertiary)' },
-    children: parts.map((part, i) =>
-      jsxs(
+    children: parts.map((part, i) => {
+      let separator = null
+      if (i > 0) {
+        separator = ' · '
+      }
+
+      let style
+      if (LIVE_COLORS[part]) {
+        style = { color: `var(--ui-${LIVE_COLORS[part]})` }
+      }
+
+      return jsxs(
         'span',
         {
-          children: [
-            i > 0 ? ' · ' : null,
-            jsx('span', { style: LIVE_COLORS[part] ? { color: `var(--ui-${LIVE_COLORS[part]})` } : undefined, children: part })
-          ]
+          children: [separator, jsx('span', { style, children: part })]
         },
         i
       )
-    )
+    })
   })
 }
 
 function Details({ t, text }) {
   const [open, setOpen] = useState(false)
+  let chevron = 'chevron-right'
+  let body = null
+  if (open) {
+    chevron = 'chevron-down'
+    body = jsx('div', {
+      className: 'mt-1.5 rounded-md px-3 py-2 text-[0.6875rem] leading-relaxed select-text',
+      style: {
+        border: '1px solid var(--ui-stroke-secondary)',
+        color: 'var(--ui-text-secondary)',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word'
+      },
+      children: text
+    })
+  }
 
   return jsxs('div', {
     className: 'mt-1.5',
@@ -309,20 +331,9 @@ function Details({ t, text }) {
         onClick: () => setOpen(!open),
         style: { color: 'var(--ui-accent)' },
         type: 'button',
-        children: [jsx(Codicon, { name: open ? 'chevron-down' : 'chevron-right', size: 11 }), t('card.details')]
+        children: [jsx(Codicon, { name: chevron, size: 11 }), t('card.details')]
       }),
-      open
-        ? jsx('div', {
-            className: 'mt-1.5 rounded-md px-3 py-2 text-[0.6875rem] leading-relaxed select-text',
-            style: {
-              border: '1px solid var(--ui-stroke-secondary)',
-              color: 'var(--ui-text-secondary)',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word'
-            },
-            children: text
-          })
-        : null
+      body
     ]
   })
 }
@@ -331,17 +342,50 @@ function Details({ t, text }) {
 // close waits out its undo window the row says what will happen and offers Undo instead.
 function CardFooter({ ctx, item, pending, t }) {
   if (pending) {
+    let pendingText
+    if (pending === 'done') {
+      pendingText = t('card.marking')
+    } else {
+      pendingText = t('card.cancelling')
+    }
+
     return jsxs('div', {
       className: 'mt-2 flex items-center justify-between gap-2',
       style: { color: 'var(--ui-text-secondary)' },
       children: [
-        jsx('span', { children: pending === 'done' ? t('card.marking') : t('card.cancelling') }),
+        jsx('span', { children: pendingText }),
         jsx(Button, { onClick: () => undoClose(item.id), size: 'xs', variant: 'outline', children: t('card.undo') })
       ]
     })
   }
 
   const closable = !item.readonly && item.stored_state !== 'done'
+  let actions = null
+  if (closable) {
+    actions = jsxs('div', {
+      className: 'ml-auto flex gap-1.5',
+      children: [
+        jsx(Button, {
+          onClick: () => startClose(ctx, item, 'done'),
+          size: 'xs',
+          variant: 'secondary',
+          children: t('card.done')
+        }),
+        jsx(Button, {
+          onClick: () => startClose(ctx, item, 'cancelled'),
+          size: 'xs',
+          variant: 'ghost',
+          children: t('card.cancel')
+        })
+      ]
+    })
+  } else if (item.readonly) {
+    actions = jsx('span', {
+      className: 'ml-auto text-[0.625rem]',
+      style: { color: 'var(--ui-text-quaternary)' },
+      children: t('card.readOnly')
+    })
+  }
 
   return jsxs('div', {
     className: 'mt-2 flex flex-wrap items-center justify-between gap-1.5',
@@ -355,99 +399,109 @@ function CardFooter({ ctx, item, pending, t }) {
           children: t('card.chat')
         })
       }),
-      closable
-        ? jsxs('div', {
-            className: 'ml-auto flex gap-1.5',
-            children: [
-              jsx(Button, {
-                onClick: () => startClose(ctx, item, 'done'),
-                size: 'xs',
-                variant: 'secondary',
-                children: t('card.done')
-              }),
-              jsx(Button, {
-                onClick: () => startClose(ctx, item, 'cancelled'),
-                size: 'xs',
-                variant: 'ghost',
-                children: t('card.cancel')
-              })
-            ]
-          })
-        : item.readonly
-          ? jsx('span', {
-              className: 'ml-auto text-[0.625rem]',
-              style: { color: 'var(--ui-text-quaternary)' },
-              children: t('card.readOnly')
-            })
-          : null
+      actions
     ]
   })
 }
 
 function Card({ ctx, item, pending, t }) {
   const needsYou = item.state === 'needs-you'
+  let borderColor = 'var(--ui-stroke-secondary)'
+  let boxShadow
+  if (needsYou) {
+    borderColor = tint('purple', 45)
+    boxShadow = 'inset 3px 0 0 var(--ui-purple)'
+  }
+
+  let opacity = 1
+  if (item.state === 'done' || pending) {
+    opacity = 0.55
+  }
+
+  let areaBadge = null
+  if (item.area) {
+    areaBadge = jsx(AreaBadge, { area: item.area, color: item.area_color })
+  }
+
+  let idButton = null
+  let footer = null
+  if (item.id) {
+    idButton = jsx(Tip, {
+      label: t('card.copyId'),
+      children: jsx('button', {
+        className: 'ml-1.5 rounded px-1.5 font-mono text-[0.625rem] font-normal',
+        onClick: () => void copyText(ctx, `#${item.id}`),
+        style: { border: '1px solid var(--ui-stroke-secondary)', color: 'var(--ui-text-secondary)' },
+        type: 'button',
+        children: `#${item.id}`
+      })
+    })
+    footer = jsx(CardFooter, { ctx, item, pending, t })
+  }
+
+  let liveLine = null
+  if (item.live) {
+    liveLine = jsx(LiveLine, { text: item.live })
+  }
+
+  let nextLine = null
+  if (item.next) {
+    nextLine = jsx('div', { className: 'mt-1', style: { color: 'var(--ui-text-secondary)' }, children: item.next })
+  }
+
+  let links = null
+  if (item.links.length) {
+    links = jsx('div', {
+      className: 'mt-1.5 flex flex-wrap gap-x-3 gap-y-1',
+      children: item.links.map((link, index) =>
+        jsx(
+          'a',
+          {
+            className: 'hover:underline',
+            href: link.url,
+            onClick: event => {
+              event.preventDefault()
+              openLink(ctx, link.url)
+            },
+            style: { color: 'var(--ui-accent)' },
+            children: `${link.label} ↗`
+          },
+          `${index}:${link.url}`
+        )
+      )
+    })
+  }
+
+  let details = null
+  if (item.detail) {
+    details = jsx(Details, { t, text: item.detail })
+  }
 
   return jsx('div', {
     className: 'mb-2 rounded-md px-3 py-2.5',
     'data-task-card': item.id,
     style: {
-      border: `1px solid ${needsYou ? tint('purple', 45) : 'var(--ui-stroke-secondary)'}`,
-      boxShadow: needsYou ? 'inset 3px 0 0 var(--ui-purple)' : undefined,
-      opacity: item.state === 'done' || pending ? 0.55 : 1
+      border: `1px solid ${borderColor}`,
+      boxShadow,
+      opacity
     },
     children: jsxs('div', {
       className: 'flex items-start gap-2',
       children: [
-        item.area ? jsx(AreaBadge, { area: item.area, color: item.area_color }) : null,
+        areaBadge,
         jsxs('div', {
           className: 'min-w-0 flex-1',
           children: [
             jsxs('div', {
               className: 'font-medium leading-snug',
               style: { color: 'var(--ui-text-primary)' },
-              children: [
-                item.title,
-                item.id
-                  ? jsx(Tip, {
-                      label: t('card.copyId'),
-                      children: jsx('button', {
-                        className: 'ml-1.5 rounded px-1.5 font-mono text-[0.625rem] font-normal',
-                        onClick: () => void copyText(ctx, `#${item.id}`),
-                        style: { border: '1px solid var(--ui-stroke-secondary)', color: 'var(--ui-text-secondary)' },
-                        type: 'button',
-                        children: `#${item.id}`
-                      })
-                    })
-                  : null
-              ]
+              children: [item.title, idButton]
             }),
-            item.live ? jsx(LiveLine, { text: item.live }) : null,
-            item.next
-              ? jsx('div', { className: 'mt-1', style: { color: 'var(--ui-text-secondary)' }, children: item.next })
-              : null,
-            item.links.length
-              ? jsx('div', {
-                  className: 'mt-1.5 flex flex-wrap gap-x-3 gap-y-1',
-                  children: item.links.map((link, index) =>
-                    jsx(
-                      'a',
-                      {
-                        className: 'hover:underline',
-                        href: link.url,
-                        onClick: event => {
-                          event.preventDefault()
-                          openLink(ctx, link.url)
-                        },
-                        style: { color: 'var(--ui-accent)' },
-                        children: `${link.label} ↗`
-                      },
-                      `${index}:${link.url}`
-                    )
-                  )
-                })
-              : null,
-            item.detail ? jsx(Details, { t, text: item.detail }) : null,
-            item.id ? jsx(CardFooter, { ctx, item, pending, t }) : null
+            liveLine,
+            nextLine,
+            links,
+            details,
+            footer
           ]
         })
       ]
@@ -484,6 +538,13 @@ function OlderSection({ ctx, items, pending, t }) {
     return null
   }
 
+  let chevron = 'chevron-right'
+  let cards = null
+  if (open) {
+    chevron = 'chevron-down'
+    cards = jsx(Cards, { ctx, items, pending, t })
+  }
+
   return jsxs('div', {
     children: [
       jsxs('button', {
@@ -491,9 +552,9 @@ function OlderSection({ ctx, items, pending, t }) {
         onClick: () => setOpen(!open),
         style: { color: 'var(--ui-text-tertiary)' },
         type: 'button',
-        children: [jsx(Codicon, { name: open ? 'chevron-down' : 'chevron-right', size: 11 }), t('section.older', items.length)]
+        children: [jsx(Codicon, { name: chevron, size: 11 }), t('section.older', items.length)]
       }),
-      open ? jsx(Cards, { ctx, items, pending, t }) : null
+      cards
     ]
   })
 }
@@ -552,7 +613,11 @@ function TaskPane({ ctx }) {
 
   const items = query.data.items.filter(item => !closed[item.id])
   // A failed refetch keeps the last good list on screen, with the error above it.
-  const refreshError = query.isError ? String(query.error?.message ?? query.error) : ''
+  let refreshError = ''
+  if (query.isError) {
+    refreshError = String(query.error?.message ?? query.error)
+  }
+
   const byState = state => items.filter(item => item.state === state)
   const open = byState('open')
   const sections = query.data.sections || []
@@ -567,6 +632,47 @@ function TaskPane({ ctx }) {
     hour: '2-digit',
     minute: '2-digit'
   })
+
+  let refreshLine = null
+  if (refreshError) {
+    refreshLine = jsx('div', {
+      className: 'mt-2 rounded-md px-2 py-1.5 text-[0.6875rem]',
+      style: { border: `1px solid ${tint('red', 45)}`, color: 'var(--ui-red)' },
+      children: t('status.refreshFailed', refreshError)
+    })
+  }
+
+  let summary
+  let sectionList = []
+  if (items.length) {
+    summary = jsx('div', {
+      className: 'mt-2 flex flex-wrap gap-1.5',
+      children: [...STATE_SECTIONS, 'open'].map(state =>
+        jsx(Badge, { variant: 'outline', children: t(`count.${state}`, byState(state).length) }, state)
+      )
+    })
+    sectionList = [
+      ...STATE_SECTIONS.map(state =>
+        jsx(Section, { ctx, items: byState(state), label: t(`section.${state}`), pending, t }, state)
+      ),
+      ...groups.map(group =>
+        jsx(
+          Section,
+          {
+            ctx,
+            items: open.filter(item => item.group === group.id && !item.older),
+            label: group.label,
+            pending,
+            t
+          },
+          `group:${group.id}`
+        )
+      ),
+      jsx(OlderSection, { ctx, items: open.filter(item => item.older), pending, t }, 'older')
+    ]
+  } else {
+    summary = jsx(EmptyState, { t })
+  }
 
   return jsx(ScrollArea, {
     className: 'h-full',
@@ -584,43 +690,10 @@ function TaskPane({ ctx }) {
             })
           ]
         }),
-        refreshError
-          ? jsx('div', {
-              className: 'mt-2 rounded-md px-2 py-1.5 text-[0.6875rem]',
-              style: { border: `1px solid ${tint('red', 45)}`, color: 'var(--ui-red)' },
-              children: t('status.refreshFailed', refreshError)
-            })
-          : null,
+        refreshLine,
         jsx(SourceProblems, { sources: query.data.sources, t }),
-        items.length
-          ? jsx('div', {
-              className: 'mt-2 flex flex-wrap gap-1.5',
-              children: [...STATE_SECTIONS, 'open'].map(state =>
-                jsx(Badge, { variant: 'outline', children: t(`count.${state}`, byState(state).length) }, state)
-              )
-            })
-          : jsx(EmptyState, { t }),
-        ...(items.length
-          ? [
-              ...STATE_SECTIONS.map(state =>
-                jsx(Section, { ctx, items: byState(state), label: t(`section.${state}`), pending, t }, state)
-              ),
-              ...groups.map(group =>
-                jsx(
-                  Section,
-                  {
-                    ctx,
-                    items: open.filter(item => item.group === group.id && !item.older),
-                    label: group.label,
-                    pending,
-                    t
-                  },
-                  `group:${group.id}`
-                )
-              ),
-              jsx(OlderSection, { ctx, items: open.filter(item => item.older), pending, t }, 'older')
-            ]
-          : [])
+        summary,
+        ...sectionList
       ]
     })
   })
@@ -629,7 +702,10 @@ function TaskPane({ ctx }) {
 function NeedsYouChip({ ctx }) {
   const t = usePluginI18n(ID)
   const { data } = useItems(ctx)
-  const count = data ? data.items.filter(item => item.state === 'needs-you').length : 0
+  let count = 0
+  if (data) {
+    count = data.items.filter(item => item.state === 'needs-you').length
+  }
 
   if (!count) {
     return null

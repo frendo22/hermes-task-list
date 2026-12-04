@@ -203,7 +203,9 @@ def _default_label(url: str) -> str:
     if pull:
         return f"PR #{pull.group(1)}"
     host: str = re.sub(r"^https?://([^/?#]+).*$", r"\1", url, flags=re.IGNORECASE).lower()
-    return host[4:] if host.startswith("www.") else host
+    if host.startswith("www."):
+        return host[4:]
+    return host
 
 
 def make_id(title: str) -> str:
@@ -223,6 +225,9 @@ def local_day(now: float) -> str:
 
 
 def _row_to_card(row: sqlite3.Row, *, include_detail: bool) -> dict[str, Any]:
+    worker: Optional[dict[str, Any]] = None
+    if row["worker"]:
+        worker = json.loads(row["worker"])
     card: dict[str, Any] = {
         "id": row["id"],
         "title": row["title"],
@@ -230,7 +235,7 @@ def _row_to_card(row: sqlite3.Row, *, include_detail: bool) -> dict[str, Any]:
         "area": row["area"],
         "next": row["next"],
         "links": json.loads(row["links"] or "[]"),
-        "worker": json.loads(row["worker"]) if row["worker"] else None,
+        "worker": worker,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "rev": row["rev"],
@@ -370,7 +375,11 @@ class Store:
             "links": validate_links(links),
             "worker": validate_worker(worker),
         }
-        new_id: str = validate_id(card_id) if card_id else make_id(clean_title)
+        new_id: str
+        if card_id:
+            new_id = validate_id(card_id)
+        else:
+            new_id = make_id(clean_title)
         now: float = self._clock()
         with self._write() as conn:
             self._purge(conn, now)
@@ -380,14 +389,23 @@ class Store:
             if existing is not None:
                 # Re-using the id of a closed card: the old card stays in the event history only.
                 conn.execute("DELETE FROM cards WHERE id = ?", (new_id,))
+            worker_json: Optional[str] = None
+            if values["worker"]:
+                worker_json = json.dumps(values["worker"])
+            created: float = now
+            if created_at is not None:
+                created = created_at
+            done_at: Optional[float] = None
+            if values["state"] == "done":
+                done_at = now
             conn.execute(
                 "INSERT INTO cards (id, title, state, area, next, detail, links, worker, created_at, updated_at,"
                 " done_at, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                 (new_id, values["title"], values["state"], values["area"], values["next"], values["detail"],
                  json.dumps(values["links"], ensure_ascii=False),
-                 json.dumps(values["worker"]) if values["worker"] else None,
-                 created_at if created_at is not None else now, now,
-                 now if values["state"] == "done" else None),
+                 worker_json,
+                 created, now,
+                 done_at),
             )
             changes: dict[str, Any] = {k: v for k, v in values.items() if k != "detail"}
             changes["detail_chars"] = len(values["detail"])
@@ -442,10 +460,16 @@ class Store:
             if "links" in stored:
                 stored["links"] = json.dumps(stored["links"], ensure_ascii=False)
             if "worker" in stored:
-                stored["worker"] = json.dumps(stored["worker"]) if stored["worker"] else None
+                if stored["worker"]:
+                    stored["worker"] = json.dumps(stored["worker"])
+                else:
+                    stored["worker"] = None
             # "Done today" counts from when the card became done, not from its last edit.
             if "state" in clean and clean["state"] != row["state"]:
-                stored["done_at"] = now if clean["state"] == "done" else None
+                if clean["state"] == "done":
+                    stored["done_at"] = now
+                else:
+                    stored["done_at"] = None
             if stored:
                 assignments: str = ", ".join(f"{key} = ?" for key in stored)
                 conn.execute(
@@ -466,7 +490,9 @@ class Store:
             raise TaskListError("invalid_args", f"outcome must be one of {', '.join(OUTCOMES)}")
         clean_note: str = _one_line("note", note, MAX_NOTE)
         now: float = self._clock()
-        when: float = closed_at if closed_at is not None else now
+        when: float = now
+        if closed_at is not None:
+            when = closed_at
         if not clean_note:
             clean_note = f"{outcome} via Task List {local_day(when)}"
         with self._write() as conn:
@@ -490,9 +516,13 @@ class Store:
 
     def get(self, card_id: str, *, include_closed: bool = False, include_detail: bool = True) -> Optional[dict[str, Any]]:
         with self._conn() as conn:
-            query: str = "SELECT * FROM cards WHERE id = ?" + ("" if include_closed else " AND closed_at IS NULL")
+            query: str = "SELECT * FROM cards WHERE id = ?"
+            if not include_closed:
+                query += " AND closed_at IS NULL"
             row = conn.execute(query, (card_id,)).fetchone()
-            return _row_to_card(row, include_detail=include_detail) if row else None
+            if row:
+                return _row_to_card(row, include_detail=include_detail)
+            return None
 
     def list(self, *, include_closed: bool = False, include_detail: bool = False,
              sweep: bool = True) -> list[dict[str, Any]]:
@@ -501,7 +531,9 @@ class Store:
         if sweep:
             self.close_done_before_today()
         with self._conn() as conn:
-            query: str = "SELECT * FROM cards" + ("" if include_closed else " WHERE closed_at IS NULL")
+            query: str = "SELECT * FROM cards"
+            if not include_closed:
+                query += " WHERE closed_at IS NULL"
             rows = conn.execute(query + " ORDER BY created_at, id").fetchall()
             return [_row_to_card(row, include_detail=include_detail) for row in rows]
 
@@ -573,7 +605,9 @@ class Store:
     def get_meta(self, key: str) -> Optional[str]:
         with self._conn() as conn:
             row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
-            return row["value"] if row else None
+            if row:
+                return row["value"]
+            return None
 
     def set_meta(self, key: str, value: str) -> None:
         with self._write() as conn:

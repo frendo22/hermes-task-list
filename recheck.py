@@ -172,11 +172,20 @@ def _disable(set_config: Callable[[str, Any], None], run: Callable[[list[str]], 
 def _status(run: Callable[[list[str]], subprocess.CompletedProcess[str]]) -> int:
     settings: dict[str, Any] = load_settings()
     exists: bool = job_exists(run)
-    print(f"Rechecks: {'on' if settings['recheck_enabled'] else 'off'} in settings; "
-          f"cron job {JOB_NAME}: {'present' if exists else 'not created'}")
+    enabled_text: str = "off"
+    if settings["recheck_enabled"]:
+        enabled_text = "on"
+    job_text: str = "not created"
+    if exists:
+        job_text = "present"
+    provider_text: str = ""
+    if settings["recheck_provider"]:
+        provider_text = f" ({settings['recheck_provider']})"
+    print(f"Rechecks: {enabled_text} in settings; "
+          f"cron job {JOB_NAME}: {job_text}")
     print(f"  schedule: {settings['recheck_schedule']}")
     print(f"  model: {settings['recheck_model'] or '(profile default)'}"
-          + (f" ({settings['recheck_provider']})" if settings["recheck_provider"] else ""))
+          + provider_text)
     print(f"  deliver: {settings['recheck_deliver'] or 'local'}")
     print(f"  sources: {', '.join(settings['recheck_sources']) or '(none)'}")
     print(f"  areas: {', '.join(settings['recheck_areas']) or '(all)'}")

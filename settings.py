@@ -56,21 +56,35 @@ def _raw_settings() -> Mapping[str, Any]:
 
     config: Any = load_config_readonly() or {}
     entry: Any = ((config.get("plugins") or {}).get("entries") or {}).get(PLUGIN_ID) or {}
-    settings: Any = entry.get("settings") if isinstance(entry, Mapping) else None
-    return settings if isinstance(settings, Mapping) else {}
+    settings: Any = None
+    if isinstance(entry, Mapping):
+        settings = entry.get("settings")
+    if isinstance(settings, Mapping):
+        return settings
+    return {}
 
 
 def _typed(value: Any, default: Any) -> Any:
     if isinstance(default, bool):
-        return value if isinstance(value, bool) else default
+        if isinstance(value, bool):
+            return value
+        return default
     if isinstance(default, int):
-        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else default
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+        return default
     if isinstance(default, str):
-        return value.strip() if isinstance(value, str) else default
+        if isinstance(value, str):
+            return value.strip()
+        return default
     if isinstance(default, list):
-        return list(value) if isinstance(value, list) else copy.deepcopy(default)
+        if isinstance(value, list):
+            return list(value)
+        return copy.deepcopy(default)
     if isinstance(default, dict):
-        return dict(value) if isinstance(value, Mapping) else copy.deepcopy(default)
+        if isinstance(value, Mapping):
+            return dict(value)
+        return copy.deepcopy(default)
     return default
 
 
@@ -79,7 +93,9 @@ def _areas(value: list[Any]) -> list[dict[str, str]]:
     for item in value:
         if isinstance(item, Mapping) and isinstance(item.get("name"), str) and item["name"].strip():
             color: Any = item.get("color")
-            out.append({"name": item["name"].strip(), "color": color if color in AREA_COLORS else ""})
+            if color not in AREA_COLORS:
+                color = ""
+            out.append({"name": item["name"].strip(), "color": color})
     return out
 
 
@@ -97,7 +113,9 @@ def _checklists(value: list[Any]) -> list[dict[str, Any]]:
         if not isinstance(path, str) or not path.strip():
             continue
         columns: Any = item.get("columns") or ""
-        column_list: list[str] = [c.strip() for c in columns.split(",")] if isinstance(columns, str) and columns else []
+        column_list: list[str] = []
+        if isinstance(columns, str) and columns:
+            column_list = [c.strip() for c in columns.split(",")]
         if column_list and (set(column_list) - set(COLUMN_NAMES) or "text" not in column_list):
             column_list = []
         ignore: list[re.Pattern[str]] = []
@@ -111,11 +129,17 @@ def _checklists(value: list[Any]) -> list[dict[str, Any]]:
         label: Any = item.get("label")
         area: Any = item.get("area")
         seen.add(checklist_id)
+        clean_label: str = checklist_id
+        if isinstance(label, str) and label.strip():
+            clean_label = label.strip()
+        clean_area: str = ""
+        if isinstance(area, str):
+            clean_area = area.strip()
         out.append({
             "id": checklist_id,
-            "label": label.strip() if isinstance(label, str) and label.strip() else checklist_id,
+            "label": clean_label,
             "path": path.strip(),
-            "area": area.strip() if isinstance(area, str) else "",
+            "area": clean_area,
             "columns": column_list,
             "ignore_fields": ignore,
         })
@@ -137,9 +161,17 @@ def _workers(value: Mapping[str, Any]) -> dict[str, Any]:
 
 def load_settings(raw: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Settings with defaults applied and entries checked. ``raw`` is for tests; normally read from config."""
-    source: Mapping[str, Any] = _raw_settings() if raw is None else raw
-    out: dict[str, Any] = {key: _typed(source.get(key), default) if key in source else copy.deepcopy(default)
-                           for key, default in DEFAULTS.items()}
+    source: Mapping[str, Any]
+    if raw is None:
+        source = _raw_settings()
+    else:
+        source = raw
+    out: dict[str, Any] = {}
+    for key, default in DEFAULTS.items():
+        if key in source:
+            out[key] = _typed(source.get(key), default)
+        else:
+            out[key] = copy.deepcopy(default)
     out["areas"] = _areas(out["areas"])
     out["github_accounts"] = [a for a in out["github_accounts"] if isinstance(a, str) and a.strip()]
     out["checklists"] = _checklists(out["checklists"])

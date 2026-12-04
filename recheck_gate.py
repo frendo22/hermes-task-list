@@ -60,7 +60,11 @@ def candidates(store: Store, settings: Mapping[str, Any], today: datetime.date,
                 parsed = parse_pr_url(link["url"])
                 if not parsed:
                     continue
-                account: str = link.get("account") or (settings["github_accounts"][0] if settings["github_accounts"] else "")
+                account: str = ""
+                if link.get("account"):
+                    account = link["account"]
+                elif settings["github_accounts"]:
+                    account = settings["github_accounts"][0]
                 try:
                     link["pr"] = github.pr_facts(*parsed, account)
                 except TaskListError as exc:
@@ -98,6 +102,8 @@ def main() -> int:
         print(encode({"wakeAgent": False, "reason": "no Task List database yet"}))
         return 0
     store: Store = Store(history_days=settings["history_days"])
-    github: Optional[GitHubSource] = GitHubSource(settings) if settings["github_enabled"] else None
+    github: Optional[GitHubSource] = None
+    if settings["github_enabled"]:
+        github = GitHubSource(settings)
     print(encode(gate(store, settings, datetime.date.today(), github)))
     return 0

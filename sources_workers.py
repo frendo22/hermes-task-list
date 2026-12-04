@@ -98,9 +98,12 @@ class WorkersSource:
             if match is None:
                 out[card["id"]] = [{"text": "worker not found", "hint": None}]
                 continue
+            hint: Optional[str] = None
+            if self._running(match):
+                hint = "running"
             out[card["id"]] = [{
                 "text": f"worker {match['status'] or 'unknown'}",
-                "hint": "running" if self._running(match) else None,
+                "hint": hint,
                 "worker_id": match["id"],
             }]
         return out

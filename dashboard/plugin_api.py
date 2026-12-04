@@ -70,7 +70,9 @@ def items() -> dict[str, Any]:
 
 @router.post("/items/{item_id}/close")
 def close(item_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    outcome: Any = body.get("outcome") if isinstance(body, dict) else None
+    outcome: Any = None
+    if isinstance(body, dict):
+        outcome = body.get("outcome")
     try:
         settings: dict[str, Any] = settings_module.load_settings()
         store: Any = store_module.Store(history_days=settings["history_days"])

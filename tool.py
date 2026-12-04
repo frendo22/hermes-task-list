@@ -115,15 +115,25 @@ def chat_list(cards: list[dict[str, Any]], checklist_counts: list[tuple[str, int
         lines.append(f"**{label} ({len(group)})**")
         for card in group:
             number += 1
-            area: str = f" ({card['area']})" if card["area"] else ""
-            step: str = f": {card['next']}" if card["next"] else ""
+            area: str = ""
+            if card["area"]:
+                area = f" ({card['area']})"
+            step: str = ""
+            if card["next"]:
+                step = f": {card['next']}"
             lines.append(f"{number}. **{card['title']}**{area}{step} `#{card['id']}`")
         lines.append("")
     done: int = sum(1 for c in cards if c["state"] == "done")
     if done:
         lines.append(f"Done today: {done}")
-    counts: list[str] = [f"{label} {recent} open" + (f" (+{older} older)" if older else "")
-                         for label, recent, older in checklist_counts if recent or older]
+    counts: list[str] = []
+    for label, recent, older in checklist_counts:
+        if not (recent or older):
+            continue
+        count: str = f"{label} {recent} open"
+        if older:
+            count += f" (+{older} older)"
+        counts.append(count)
     if counts:
         lines.append("Checklists: " + ", ".join(counts))
     if not lines:
@@ -216,7 +226,11 @@ class TaskListTool:
             raise TaskListError("invalid_args", "link needs exactly one of url or worker")
         remove: bool = args.get("remove") is True
         if worker:
-            changes: dict[str, Any] = {"worker": None if remove else worker}
+            changes: dict[str, Any]
+            if remove:
+                changes = {"worker": None}
+            else:
+                changes = {"worker": worker}
         else:
             links: list[dict[str, str]] = list(current["links"])
             if remove:

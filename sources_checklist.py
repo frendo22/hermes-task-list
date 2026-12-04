@@ -115,7 +115,9 @@ def parse_line(checklist: Mapping[str, Any], body: str, today: datetime.date, ol
         key = text
         if not date:
             found = DATE_RE.search(body)
-            date = found.group(0) if found else ""
+            date = ""
+            if found:
+                date = found.group(0)
     notes: list[str] = [f for f in rest if not URL_RE.fullmatch(f) and not MD_LINK_RE.fullmatch(f)]
     days: Optional[int] = None
     if date:
@@ -124,7 +126,12 @@ def parse_line(checklist: Mapping[str, Any], body: str, today: datetime.date, ol
         except ValueError:
             date = ""
     # Age counts only for past dates; a future date is a planned nudge.
-    age: Optional[int] = days if days is not None and days >= 0 else None
+    age: Optional[int] = None
+    if days is not None and days >= 0:
+        age = days
+    nudge: str = ""
+    if date and age is None:
+        nudge = date
     return {
         "id": f"{checklist['id']}-{hashlib.sha1(key.encode()).hexdigest()[:8]}",
         "title": short_title(text),
@@ -134,7 +141,7 @@ def parse_line(checklist: Mapping[str, Any], body: str, today: datetime.date, ol
         "links": links_for(urls[:MAX_LINE_LINKS]),
         "date": date,
         "age_days": age,
-        "nudge": date if date and age is None else "",
+        "nudge": nudge,
         "older": age is not None and age > older_days,
     }
 

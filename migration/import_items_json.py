@@ -82,15 +82,24 @@ def convert(item: dict[str, Any]) -> tuple[dict[str, Any], Optional[tuple[str, s
         if item.get("gh_user"):
             pr_link["account"] = str(item["gh_user"])
         links.append(pr_link)
+    title: str = ""
+    if str(item.get("title") or "").strip():
+        title = str(item.get("title") or "").strip().splitlines()[0][:200]
+    default_state: str = state_in
+    if state_in == "cancelled":
+        default_state = "done"
+    worker: Optional[dict[str, str]] = None
+    if item.get("paseo"):
+        worker = {"source": "workers", "id": str(item["paseo"])}
     fields: dict[str, Any] = {
         "card_id": item.get("id") or None,
-        "title": str(item.get("title") or "").strip().splitlines()[0][:200] if str(item.get("title") or "").strip() else "",
-        "state": STATE_MAP.get(state_in, "done" if state_in == "cancelled" else state_in),
+        "title": title,
+        "state": STATE_MAP.get(state_in, default_state),
         "area": str(item.get("area") or "")[:40],
         "next_step": " ".join(str(item.get("next") or "").split())[:300],
         "detail": str(item.get("detail") or "")[:20_000],
         "links": links[:10],
-        "worker": {"source": "workers", "id": str(item["paseo"])} if item.get("paseo") else None,
+        "worker": worker,
     }
     return fields, closed, notes
 
@@ -103,7 +112,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     store_mod, _settings_mod = _bootstrap()
     data: Any = json.loads(Path(args.items).expanduser().read_text(encoding="utf-8"))
-    items: list[Any] = data.get("items") if isinstance(data, dict) else None
+    items: Optional[list[Any]] = None
+    if isinstance(data, dict):
+        items = data.get("items")
     if not isinstance(items, list):
         print("items.json has no 'items' list")
         return 1
@@ -112,9 +123,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     store = store_mod.Store()
     # A dry run must not create the database: with no database yet, no id exists.
     has_db: bool = (get_hermes_home() / "plugin-data" / "task-list" / "tasks.db").is_file()
-    exists = (lambda card_id: store.get(card_id, include_closed=True) is not None) if (args.apply or has_db) else (lambda card_id: False)
+    if args.apply or has_db:
+        exists = lambda card_id: store.get(card_id, include_closed=True) is not None
+    else:
+        exists = lambda card_id: False
     created = skipped = failed = 0
-    print(("APPLY" if args.apply else "DRY RUN") + f": {len(items)} legacy cards from {args.items}")
+    mode: str = "DRY RUN"
+    create_word: str = "would create"
+    if args.apply:
+        mode = "APPLY"
+        create_word = "create"
+    print(mode + f": {len(items)} legacy cards from {args.items}")
     for item in items:
         if not isinstance(item, dict):
             print(f"  skip: not an object: {item!r}")
@@ -137,18 +156,33 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"  error: {label}: {exc.message}")
             failed += 1
             continue
-        target: str = f"closed {closed[0]}" if closed else fields["state"]
-        extra: str = f" ({'; '.join(notes)})" if notes else ""
-        print(f"  {'create' if args.apply else 'would create'}: {label} -> {target}"
-              f"{', worker ' + fields['worker']['id'] if fields['worker'] else ''}"
-              f"{', ' + str(len(fields['links'])) + ' link(s)' if fields['links'] else ''}{extra}")
+        target: str = fields["state"]
+        if closed:
+            target = f"closed {closed[0]}"
+        extra: str = ""
+        if notes:
+            extra = f" ({'; '.join(notes)})"
+        worker_text: str = ""
+        if fields["worker"]:
+            worker_text = ", worker " + fields["worker"]["id"]
+        links_text: str = ""
+        if fields["links"]:
+            links_text = ", " + str(len(fields["links"])) + " link(s)"
+        print(f"  {create_word}: {label} -> {target}"
+              f"{worker_text}"
+              f"{links_text}{extra}")
         if args.apply:
             card = store.add(actor="migration", **fields)
             if closed:
                 store.close(card["id"], closed[0], note=closed[1], actor="migration", closed_at=closed[2])
         created += 1
-    print(f"{'created' if args.apply else 'would create'} {created}, skipped {skipped} existing, {failed} with errors")
-    return 0 if not failed else 2
+    created_word: str = "would create"
+    if args.apply:
+        created_word = "created"
+    print(f"{created_word} {created}, skipped {skipped} existing, {failed} with errors")
+    if failed:
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

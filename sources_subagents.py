@@ -47,11 +47,20 @@ def make_hooks(store_factory: Callable[[], Store], enabled: Callable[[], bool]) 
             key: Optional[str] = _child_key(child_session_id, child_subagent_id)
             if key is None:
                 return
+            parent: Optional[str] = None
+            if isinstance(parent_session_id, str):
+                parent = parent_session_id
+            goal: str = ""
+            if isinstance(child_goal, str):
+                goal = child_goal
+            role: str = ""
+            if isinstance(child_role, str):
+                role = child_role
             store_factory().run_started(
                 key,
-                parent_session_id=parent_session_id if isinstance(parent_session_id, str) else None,
-                goal=child_goal if isinstance(child_goal, str) else "",
-                role=child_role if isinstance(child_role, str) else "",
+                parent_session_id=parent,
+                goal=goal,
+                role=role,
                 pid=os.getpid(),
             )
         except Exception:
@@ -64,7 +73,10 @@ def make_hooks(store_factory: Callable[[], Store], enabled: Callable[[], bool]) 
             key: Optional[str] = _child_key(child_session_id)
             if key is None:
                 return
-            store_factory().run_stopped(key, status=child_status if isinstance(child_status, str) else None)
+            status: Optional[str] = None
+            if isinstance(child_status, str):
+                status = child_status
+            store_factory().run_stopped(key, status=status)
         except Exception:
             logger.debug("task-list subagent_stop hook failed", exc_info=True)
 
@@ -97,7 +109,12 @@ class SubagentsSource:
         for run in runs:
             if any(run["child_id"].startswith(prefix) for prefix in linked_prefixes):
                 continue
-            goal: str = (run["goal"] or "").strip().splitlines()[0] if (run["goal"] or "").strip() else "(no goal)"
+            goal: str = "(no goal)"
+            if (run["goal"] or "").strip():
+                goal = (run["goal"] or "").strip().splitlines()[0]
+            live: str = "subagent running"
+            if run["role"]:
+                live += f" · {run['role']}"
             out.append({
                 "id": "subagent-" + hashlib.sha1(run["child_id"].encode()).hexdigest()[:8],
                 "title": f"Subagent: {goal[:180]}",
@@ -106,6 +123,6 @@ class SubagentsSource:
                 "next": "",
                 "detail": run["goal"] or "",
                 "links": [],
-                "live": "subagent running" + (f" · {run['role']}" if run["role"] else ""),
+                "live": live,
             })
         return out
