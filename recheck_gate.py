@@ -83,9 +83,21 @@ def gate(store: Store, settings: Mapping[str, Any], today: datetime.date, github
     }
 
 
+def encode(result: Mapping[str, Any]) -> str:
+    """One JSON line. Backticks are escaped, so card text cannot close the fenced block cron puts
+    the script output in."""
+    return json.dumps(result, ensure_ascii=False).replace("`", "\\u0060")
+
+
 def main() -> int:
+    from hermes_constants import get_hermes_home
+
     settings: dict[str, Any] = load_settings()
+    # The gate only reads: with no database yet there are no cards, and none is created.
+    if not (get_hermes_home() / "plugin-data" / "task-list" / "tasks.db").is_file():
+        print(encode({"wakeAgent": False, "reason": "no Task List database yet"}))
+        return 0
     store: Store = Store(history_days=settings["history_days"])
     github: Optional[GitHubSource] = GitHubSource(settings) if settings["github_enabled"] else None
-    print(json.dumps(gate(store, settings, datetime.date.today(), github), ensure_ascii=False))
+    print(encode(gate(store, settings, datetime.date.today(), github)))
     return 0

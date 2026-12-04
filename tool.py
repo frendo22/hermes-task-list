@@ -147,7 +147,7 @@ class TaskListTool:
         self._today = today
         self._broadcast = broadcast
 
-    def __call__(self, args: dict[str, Any], session_id: Optional[str] = None) -> str:
+    def __call__(self, args: dict[str, Any]) -> str:
         try:
             if not isinstance(args, dict):
                 raise TaskListError("invalid_args", "arguments must be an object")
@@ -228,7 +228,12 @@ class TaskListTool:
                 new: dict[str, str] = validate_link({"url": url, "label": args.get("label"), "account": args.get("account")})
                 links = [l for l in links if l["url"] != new["url"]] + [new]
             changes = {"links": links}
-        return {"card": store.update(card_id, changes, expected_rev=args.get("expected_rev"), action="link")}
+        # The new link list is built from the card as read above, so the write must not overwrite a
+        # change made meanwhile: without an expected_rev from the caller, use the rev that was read.
+        expected_rev: Any = args.get("expected_rev")
+        if expected_rev is None:
+            expected_rev = current["rev"]
+        return {"card": store.update(card_id, changes, expected_rev=expected_rev, action="link")}
 
     def _close(self, store: Store, settings: Mapping[str, Any], args: Mapping[str, Any]) -> dict[str, Any]:
         card_id: str = validate_id(_require(args, "id"))

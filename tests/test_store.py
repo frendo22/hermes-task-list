@@ -129,6 +129,18 @@ class StoreTest(HomeTestCase):
         self.assertEqual([c["id"] for c in self.store.list()], ["b"])
         self.assertEqual(self.store.get("a", include_closed=True)["closed_by"], "system")
 
+    def test_done_today_counts_from_when_the_card_became_done(self) -> None:
+        self.store.add(title="A", state="running", card_id="a")
+        self.store.update("a", {"state": "done"})
+        self.clock.now += 24 * 3600
+        # An edit on the next day does not keep the card in Done today.
+        self.store.update("a", {"next": "late note"})
+        self.assertEqual(self.store.list(), [])
+        self.store.add(title="B", state="done", card_id="b")
+        self.store.update("b", {"state": "running"})
+        self.clock.now += 24 * 3600
+        self.assertEqual([c["id"] for c in self.store.list()], ["b"])
+
     def test_retention_purges_old_closed_cards_once_a_day(self) -> None:
         self.store.history_days = 10
         self.store.add(title="Old", state="running", card_id="old")

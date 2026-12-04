@@ -59,14 +59,17 @@ def _hermes_home() -> Path:
 
 
 def _hermes_argv() -> list[str]:
-    """``hermes`` (plus ``-p <profile>`` for a named profile) so the child acts on the same profile."""
+    """``hermes -p <profile>`` for the profile this command runs in. The profile is always named
+    (``default`` too), so the child never falls back to a different sticky profile."""
     from hermes_constants import profile_name_for_home
 
     executable: Optional[str] = shutil.which("hermes")
     if executable is None:
         raise RuntimeError("the hermes command is not on PATH")
     profile: Optional[str] = profile_name_for_home(_hermes_home())
-    return [executable] + (["-p", profile] if profile and profile != "default" else [])
+    if not profile:
+        raise RuntimeError(f"{_hermes_home()} is not a Hermes profile home; run this with `hermes -p <profile>`")
+    return [executable, "-p", profile]
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -135,7 +138,6 @@ def _enable(args: argparse.Namespace, set_config: Callable[[str, Any], None], pl
         value: Optional[str] = getattr(args, flag, None)
         if value is not None:
             set_config(key, value.strip())
-    set_config("recheck_enabled", True)
     settings: dict[str, Any] = load_settings()
     write_launcher(plugin_dir)
     if job_exists(run):
@@ -145,6 +147,7 @@ def _enable(args: argparse.Namespace, set_config: Callable[[str, Any], None], pl
     created = run(_hermes_argv() + create_args(settings))
     if created.returncode != 0:
         raise RuntimeError(f"hermes cron create failed: {(created.stderr or created.stdout).strip()[:500]}")
+    set_config("recheck_enabled", True)
     print(f"Recheck job {JOB_NAME} created: schedule {settings['recheck_schedule']!r}, "
           f"model {settings['recheck_model'] or '(profile default)'}, deliver {settings['recheck_deliver'] or 'local'}, "
           f"up to {settings['recheck_max_cards']} cards per run.")

@@ -10,8 +10,10 @@ metadata:
 # Task List: keep the user's list of open work current
 
 The Task List is the user's overview of open work. The user sees it as a pane in the desktop app, and
-in chat when they ask for their tasks. You keep it current with the `task_list` tool. Nobody edits
-it by hand.
+in chat when they ask for their tasks. You keep it current with the `task_list` tool (not
+`todo_list`, which is a scratch list for your own multi-step work). Nobody edits it by hand. If
+`task_list` is not in your tool list (it may sit behind tool search, or the chat started before the
+plugin was enabled), call it by name through tool search.
 
 ## When to add a card
 - You start work that takes longer than this turn.

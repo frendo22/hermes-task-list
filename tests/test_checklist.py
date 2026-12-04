@@ -131,6 +131,23 @@ class CloseTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(self.path.read_bytes(), b"- [x] Task | done via Task List 2026-12-04\n- [ ] Added meanwhile\n")
 
+    def test_close_through_a_symlink_writes_the_real_file(self) -> None:
+        real = Path(self._tmp.name) / "real.md"
+        real.write_bytes(b"- [ ] Task\n")
+        self.path.symlink_to(real)
+        source = self.source()
+        source.close(source.cards(TODAY)[0]["id"], "done", TODAY)
+        self.assertTrue(self.path.is_symlink())
+        self.assertEqual(real.read_bytes(), b"- [x] Task | done via Task List 2026-12-04\n")
+
+    def test_only_md_files_are_read(self) -> None:
+        text_file = Path(self._tmp.name) / "list.txt"
+        text_file.write_bytes(b"- [ ] Task\n")
+        source = checklist_mod.ChecklistSource(entry(path=str(text_file)), 14)
+        with self.assertRaises(TaskListError) as caught:
+            source.cards(TODAY)
+        self.assertEqual(caught.exception.code, "invalid_args")
+
     def test_missing_line_and_large_file(self) -> None:
         self.path.write_bytes(b"- [ ] Task\n")
         with self.assertRaises(TaskListError) as caught:

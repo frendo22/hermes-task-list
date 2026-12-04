@@ -26,7 +26,6 @@ import importlib.util
 import json
 import os
 import re
-import site
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -45,15 +44,6 @@ def _bootstrap() -> tuple[ModuleType, ModuleType]:
     root: Path = Path(os.environ.get("HERMES_SOURCE_ROOT", Path.home() / ".hermes" / "hermes-agent"))
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
-    try:
-        from pm.environments import install_key, site_packages
-
-        facts: Path = root.parent / "installs" / install_key(root) / "facts.json"
-        env_value: Any = json.loads(facts.read_text(encoding="utf-8-sig")).get("packages", {}).get("venv", {}).get("environment")
-        if isinstance(env_value, str) and env_value:
-            site.addsitedir(str(site_packages(Path(env_value))))
-    except Exception:
-        pass
     spec = importlib.util.spec_from_file_location(PACKAGE_NAME, PLUGIN_ROOT / "__init__.py",
                                                   submodule_search_locations=[str(PLUGIN_ROOT)])
     module: ModuleType = importlib.util.module_from_spec(spec)

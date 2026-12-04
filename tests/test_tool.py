@@ -103,6 +103,9 @@ class ToolTest(HomeTestCase):
             "- [x] Reply to the newsletter question | done via Task List 2026-12-04\n"))
         history = store_mod.Store().history(line["id"])
         self.assertEqual(history[0]["changes"]["title"], "Reply to the newsletter question")
+        other = next(i for i in listed["checklist_items"] if i["title"] == "Old thing")
+        self.call(action="close", id=other["id"], outcome="cancelled", note="no longer needed")
+        self.assertEqual(store_mod.Store().history(other["id"])[0]["changes"]["note"], "no longer needed")
 
     def test_list_filters(self) -> None:
         self.add(id="a", title="Write the report", state="running", area="Work")

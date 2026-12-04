@@ -9,6 +9,7 @@ is passed only in that one child's environment. Without ``gh`` it calls the GitH
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -20,8 +21,12 @@ from typing import Any, Callable, Mapping, Optional
 
 from .store import ACCOUNT_RE, TaskListError
 
+logger = logging.getLogger(__name__)
+
 PR_URL_RE = re.compile(r"https://github\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})/pull/(\d{1,10})(?:[/?#].*)?")
 CHILD_TIMEOUT: float = 20.0
+# All PR lookups of one pane refresh together; the rest wait for the next refresh.
+SOURCE_BUDGET: float = 20.0
 MAX_OUTPUT: int = 2_000_000
 API_ROOT: str = "https://api.github.com"
 FAILED: tuple[str, ...] = ("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR")
@@ -103,7 +108,8 @@ class GitHubSource:
         self._get = http_get_json
         self._token = token or _secret_token
         self._clock = clock
-        self._cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any]]] = {}
+        # Failures are cached too, so a slow or broken GitHub is asked once per refresh_seconds.
+        self._cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any] | TaskListError]] = {}
         self._account_tokens: dict[str, tuple[float, str]] = {}
         self.last_error: str = ""
 
@@ -118,20 +124,32 @@ class GitHubSource:
         self.accounts = list(settings["github_accounts"])
         self.ttl = settings["refresh_seconds"]
 
-    def pr_facts(self, owner: str, repo: str, number: int, account: str) -> dict[str, Any]:
-        """``{state, ci, sha}`` with state open / draft / merged / closed; cached for ``refresh_seconds``."""
+    def pr_facts(self, owner: str, repo: str, number: int, account: str,
+                 deadline: Optional[float] = None) -> dict[str, Any]:
+        """``{state, ci, sha}`` with state open / draft / merged / closed; results and failures are cached
+        for ``refresh_seconds``. Past ``deadline`` (a ``clock`` value) only cached results are returned."""
+        if account and not ACCOUNT_RE.fullmatch(account):
+            raise TaskListError("invalid_args", f"GitHub account {account!r} is not a valid login")
         key: tuple[str, str, int, str] = (owner, repo, number, account)
         hit = self._cache.get(key)
         now: float = self._clock()
         if hit and now - hit[0] < self.ttl:
+            if isinstance(hit[1], TaskListError):
+                raise hit[1]
             return hit[1]
-        mode: str = self.mode()
-        if mode == "gh":
-            facts: dict[str, Any] = self._via_gh(owner, repo, number, account)
-        elif mode == "token":
-            facts = self._via_api(owner, repo, number)
-        else:
-            raise TaskListError("source_error", "gh is not installed and no GitHub token is set")
+        if deadline is not None and now >= deadline:
+            raise TaskListError("source_error", f"GitHub lookups took longer than {int(SOURCE_BUDGET)} s; the rest follow on the next refresh")
+        try:
+            mode: str = self.mode()
+            if mode == "gh":
+                facts: dict[str, Any] = self._via_gh(owner, repo, number, account)
+            elif mode == "token":
+                facts = self._via_api(owner, repo, number)
+            else:
+                raise TaskListError("source_error", "gh is not installed and no GitHub token is set")
+        except TaskListError as exc:
+            self._cache[key] = (now, exc)
+            raise
         self._cache[key] = (now, facts)
         return facts
 
@@ -191,6 +209,7 @@ class GitHubSource:
         the first error is kept in ``last_error`` so the pane can list the source problem."""
         out: dict[str, list[dict[str, Any]]] = {}
         first_error: Optional[TaskListError] = None
+        deadline: float = self._clock() + SOURCE_BUDGET
         for card in cards:
             for link in card.get("links") or []:
                 parsed = parse_pr_url(link.get("url", ""))
@@ -201,7 +220,7 @@ class GitHubSource:
                     out.setdefault(card["id"], []).append({"text": "PR account invalid", "hint": None})
                     continue
                 try:
-                    facts: dict[str, Any] = self.pr_facts(*parsed, account)
+                    facts: dict[str, Any] = self.pr_facts(*parsed, account, deadline=deadline)
                 except TaskListError as exc:
                     first_error = first_error or exc
                     out.setdefault(card["id"], []).append({"text": "PR status unavailable", "hint": None})
@@ -221,11 +240,15 @@ class GitHubSource:
 
 
 def _secret_token() -> str:
+    """The ``TASK_LIST_GITHUB_TOKEN`` secret, or "" when it is not set or Hermes has no secret scope."""
+    from .settings import GITHUB_TOKEN_ENV
+
     try:
         from agent.secret_scope import get_secret
-
-        from .settings import GITHUB_TOKEN_ENV
-
-        return (get_secret(GITHUB_TOKEN_ENV) or "").strip()
-    except Exception:
+    except ImportError:
         return ""
+    try:
+        return (get_secret(GITHUB_TOKEN_ENV) or "").strip()
+    except Exception as exc:
+        logger.warning("task-list: could not read %s: %s", GITHUB_TOKEN_ENV, type(exc).__name__)
+        raise TaskListError("source_error", f"could not read the GitHub token ({type(exc).__name__})") from exc

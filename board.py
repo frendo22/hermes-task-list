@@ -51,7 +51,10 @@ def close_card(store: Store, settings: Mapping[str, Any], card_id: Any, outcome:
     source: Optional[ChecklistSource] = checklist_for(settings, card_id)
     if source is not None and store.get(card_id) is None:
         snapshot: dict[str, Any] = source.close(card_id, outcome, today or datetime.date.today())
-        store.record_event(card_id, actor, "close", {"outcome": outcome, **snapshot})
+        changes: dict[str, Any] = {"outcome": outcome, **snapshot}
+        if note:
+            changes["note"] = str(note)[:500]
+        store.record_event(card_id, actor, "close", changes)
         return {"id": card_id, "outcome": outcome, "source": source.id}
     return store.close(card_id, outcome, note=note, actor=actor)
 

@@ -54,6 +54,7 @@ CREATE TABLE cards (
     worker TEXT,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
+    done_at REAL,
     closed_at REAL,
     outcome TEXT,
     close_note TEXT,
@@ -380,12 +381,13 @@ class Store:
                 # Re-using the id of a closed card: the old card stays in the event history only.
                 conn.execute("DELETE FROM cards WHERE id = ?", (new_id,))
             conn.execute(
-                "INSERT INTO cards (id, title, state, area, next, detail, links, worker, created_at, updated_at, rev)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                "INSERT INTO cards (id, title, state, area, next, detail, links, worker, created_at, updated_at,"
+                " done_at, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                 (new_id, values["title"], values["state"], values["area"], values["next"], values["detail"],
                  json.dumps(values["links"], ensure_ascii=False),
                  json.dumps(values["worker"]) if values["worker"] else None,
-                 created_at if created_at is not None else now, now),
+                 created_at if created_at is not None else now, now,
+                 now if values["state"] == "done" else None),
             )
             changes: dict[str, Any] = {k: v for k, v in values.items() if k != "detail"}
             changes["detail_chars"] = len(values["detail"])
@@ -441,6 +443,9 @@ class Store:
                 stored["links"] = json.dumps(stored["links"], ensure_ascii=False)
             if "worker" in stored:
                 stored["worker"] = json.dumps(stored["worker"]) if stored["worker"] else None
+            # "Done today" counts from when the card became done, not from its last edit.
+            if "state" in clean and clean["state"] != row["state"]:
+                stored["done_at"] = now if clean["state"] == "done" else None
             if stored:
                 assignments: str = ", ".join(f"{key} = ?" for key in stored)
                 conn.execute(
@@ -506,18 +511,18 @@ class Store:
         midnight: float = local_midnight(now)
         with self._conn() as conn:
             stale = conn.execute(
-                "SELECT COUNT(*) FROM cards WHERE closed_at IS NULL AND state = 'done' AND updated_at < ?",
+                "SELECT COUNT(*) FROM cards WHERE closed_at IS NULL AND state = 'done' AND done_at < ?",
                 (midnight,),
             ).fetchone()[0]
         if not stale or self._read_only:
             return 0
         with self._write() as conn:
             rows = conn.execute(
-                "SELECT id, updated_at FROM cards WHERE closed_at IS NULL AND state = 'done' AND updated_at < ?",
+                "SELECT id, done_at FROM cards WHERE closed_at IS NULL AND state = 'done' AND done_at < ?",
                 (midnight,),
             ).fetchall()
             for row in rows:
-                note: str = f"done via Task List {local_day(row['updated_at'])}"
+                note: str = f"done via Task List {local_day(row['done_at'])}"
                 conn.execute(
                     "UPDATE cards SET closed_at = ?, outcome = 'done', close_note = ?, closed_by = 'system',"
                     " rev = rev + 1 WHERE id = ?",

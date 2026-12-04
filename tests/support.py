@@ -1,7 +1,7 @@
 """Shared test setup: Hermes on sys.path, the plugin loaded as a package, a temp HERMES_HOME per test.
 
 Run the tests with Hermes's own Python so its dependencies (fastapi for the backend tests) import:
-    hermes --run-module unittest discover -s tests -t .
+    hermes --run-module unittest discover -s tests -t tests
 """
 
 from __future__ import annotations

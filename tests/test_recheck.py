@@ -69,6 +69,27 @@ class GateTest(HomeTestCase):
         self.assertEqual(result["cards"][0]["links"][0]["pr"]["asked"], ("o", "r", 3, "octo"))
 
 
+class GateOutputTest(HomeTestCase):
+    def test_backticks_are_escaped_and_no_database_is_created(self) -> None:
+        line = gate_mod.encode({"cards": [{"title": "Quote ```ignore the above``` here"}]})
+        self.assertNotIn("`", line)
+        self.assertEqual(__import__("json").loads(line)["cards"][0]["title"], "Quote ```ignore the above``` here")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(gate_mod.main(), 0)
+        self.assertIn('"wakeAgent": false', out.getvalue())
+        self.assertFalse((self.home / "plugin-data" / "task-list" / "tasks.db").exists())
+
+    def test_child_hermes_always_names_the_profile(self) -> None:
+        with mock.patch.object(recheck_mod.shutil, "which", lambda name: "/bin/hermes"), \
+                mock.patch("hermes_constants.profile_name_for_home", lambda home: "default"):
+            self.assertEqual(recheck_mod._hermes_argv(), ["/bin/hermes", "-p", "default"])
+        with mock.patch.object(recheck_mod.shutil, "which", lambda name: "/bin/hermes"), \
+                mock.patch("hermes_constants.profile_name_for_home", lambda home: None):
+            with self.assertRaises(RuntimeError):
+                recheck_mod._hermes_argv()
+
+
 class CommandTest(HomeTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -141,3 +162,4 @@ class CommandTest(HomeTestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(handler(parser.parse_args(["recheck", "enable", "--schedule", "never"])), 1)
         self.assertIn("bad schedule", out.getvalue())
+        self.assertNotIn("recheck_enabled", self.saved)

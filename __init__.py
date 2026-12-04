@@ -17,7 +17,8 @@ from .sources_subagents import make_hooks
 from .store import Store
 from .tool import TOOL_NAME, TOOL_SCHEMA, TOOLSET, TaskListTool
 
-PLUGIN_DIR: Path = Path(__file__).resolve().parent
+# Not resolved: with a symlinked install the recheck launcher keeps pointing at the install path.
+PLUGIN_DIR: Path = Path(__file__).absolute().parent
 SKILLS: tuple[tuple[str, str], ...] = (
     ("tracking", "Use when work starts, changes state, waits on the user, or finishes. Keep the Task List current."),
     ("recheck", "Procedure for the scheduled Task List recheck job: verify open cards against their links."),

@@ -7,8 +7,11 @@ the default, so a bad edit in config.yaml never stops the pane or the tool.
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from typing import Any, Mapping
+
+logger = logging.getLogger(__name__)
 
 PLUGIN_ID: str = "task-list"
 AREA_COLORS: tuple[str, ...] = ("blue", "cyan", "green", "orange", "purple", "red", "yellow")
@@ -102,8 +105,9 @@ def _checklists(value: list[Any]) -> list[dict[str, Any]]:
             if isinstance(pattern, str):
                 try:
                     ignore.append(re.compile(pattern))
-                except re.error:
-                    continue
+                except re.error as exc:
+                    logger.warning("task-list: checklist %s: ignoring invalid ignore_fields pattern %r (%s)",
+                                   checklist_id, pattern, exc)
         label: Any = item.get("label")
         area: Any = item.get("area")
         seen.add(checklist_id)

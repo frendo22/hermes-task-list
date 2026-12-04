@@ -163,11 +163,15 @@ def open_lines(checklist: Mapping[str, Any], text: str, today: datetime.date, ol
 
 
 def resolve_path(path: str) -> Path:
-    return Path(os.path.expandvars(os.path.expanduser(path)))
+    """The configured path with ``~`` and variables expanded and symlinks resolved, so a close
+    rewrites the real file instead of replacing a symlink."""
+    return Path(os.path.expandvars(os.path.expanduser(path))).resolve()
 
 
 def read_checklist(path: Path) -> bytes:
-    """The file's bytes; only regular files up to 1 MB are read."""
+    """The file's bytes; only regular ``.md`` files up to 1 MB are read."""
+    if path.suffix.lower() != ".md":
+        raise TaskListError("invalid_args", f"{path.name} is not a .md file")
     info = path.stat()
     if not stat.S_ISREG(info.st_mode):
         raise TaskListError("invalid_args", f"{path.name} is not a regular file")

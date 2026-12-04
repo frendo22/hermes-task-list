@@ -49,8 +49,11 @@ Then restart the gateway (the tool, the hooks and the pane's backend routes load
 Hermes Agent 0.23.6 or later. In the desktop app, turn Task List on in **Capabilities → Plugins**
 (package halves are opt-in) and open the pane with ⌘K "Show task list".
 
-New chats get the `task_list` tool right away. The tool's toolset is on for every platform, cron
-included; no `hermes tools enable` step is needed.
+Chats started after the plugin is enabled (and the gateway has reloaded its plugins, which `hermes
+plugins enable` asks for) list the `task_list` tool. A chat that was already open does not list it,
+not even after a restart, but the agent can still call it by name through tool search; start a new
+chat to have it listed. The tool's toolset is on for every platform, cron included; no
+`hermes tools enable` step is needed.
 
 ### Desktop app connected to a gateway on another machine
 
@@ -64,6 +67,9 @@ The desktop app loads plugin panes only from its own disk, not from the remote g
 4. Search for "Task" in the plugin list: once both halves are paired the card is named "Task List",
    and the search does not match the folder name.
 5. Do not keep a second standalone copy with the same id in `desktop-plugins/` (duplicate id error).
+   The web version of the app (the gateway's Webapp) also loads panes from the shared
+   `desktop-plugins/` folder of the Hermes root, where the first copy of an id wins: replace an older
+   copy there when you upgrade.
 6. The data always comes from the gateway machine. After updating the plugin there, update the local
    copy too.
 
@@ -150,7 +156,9 @@ creates the cron job `task-list-recheck` with the bundled skill `task-list:reche
 changing the schedule, model, provider or delivery target. Before each run the gate script picks the
 cards to check (sources, areas, cards per run are read from the settings every time) and skips the
 model run when there is nothing to check or `recheck_enabled` is off. The agent then checks each card's
-links with its own tools and closes or updates it.
+links with its own tools and closes or updates it. The gate does not remember earlier runs: while any
+open card has a link, every scheduled run wakes the model (checking at most `recheck_max_cards`
+cards), so pick the schedule with that in mind.
 
 ## Data and storage
 
@@ -164,7 +172,7 @@ for `history_days`.
 - **Files read:** its database and the checklist files you list.
 - **Files written:** its database; on Mark as done, the one checklist line; `recheck enable` writes
   `<HERMES_HOME>/scripts/task_list_recheck_gate.py` (removed by `recheck disable`).
-- **Shell commands** (argv lists, no shell, 20 s timeout, 2 MB output cap): `gh auth token --user <login>`
+- **Shell commands** (argv lists, no shell, 20 s timeout, output over 2 MB is rejected): `gh auth token --user <login>`
   and `gh pr view` when the GitHub source is on and a card links a PR; the worker command you
   configure; `hermes cron list/create/remove` from `hermes task-list recheck`. Card values that reach a
   command line (PR owner/repo/number, login) are checked against strict patterns first.

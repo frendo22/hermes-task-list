@@ -106,6 +106,25 @@ class GitHubTest(unittest.TestCase):
         none.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3"}]}])
         self.assertEqual(none.last_error, "gh is not installed and no GitHub token is set")
 
+    def test_failures_are_cached_and_the_source_has_a_time_budget(self) -> None:
+        now = [0.0]
+        runner = FakeRunner({"gh pr view": TaskListError("source_error", "gh timed out after 20 s")})
+
+        def slow(args, env=None):
+            now[0] += 15.0
+            return runner(args, env)
+
+        source = github_mod.GitHubSource(self.settings(), which=lambda n: "gh", runner=slow, clock=lambda: now[0])
+        cards = [{"id": f"c{n}", "links": [{"url": f"https://github.com/o/r/pull/{n}"}]} for n in range(1, 5)]
+        live = source.enrich(cards)
+        # Two lookups use up the 20 s budget; the other two wait for the next refresh.
+        self.assertEqual(len(runner.calls), 2)
+        self.assertEqual({entries[0]["text"] for entries in live.values()}, {"PR status unavailable"})
+        source.enrich(cards[:2])
+        self.assertEqual(len(runner.calls), 2)  # cached failures are not retried within refresh_seconds
+        with self.assertRaises(TaskListError):
+            source.pr_facts("o", "r", 1, "bad login!")
+
     def test_token_mode(self) -> None:
         responses = {
             "/repos/o/r/pulls/3": {"state": "open", "draft": False, "merged_at": None, "head": {"sha": "abcdef123"}},
