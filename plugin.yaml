@@ -1,0 +1,102 @@
+name: task-list
+version: 1.0.0
+description: "Task List: a desktop pane of open work that your agent keeps current with the task_list tool, with GitHub PR/CI, subagent, checklist and external-worker sources."
+author: frendo22
+requires_hermes: ">=0.23.6"
+license: MIT
+provides_tools:
+  - task_list
+provides_hooks:
+  - subagent_start
+  - subagent_stop
+config_schema:
+  areas:
+    type: list
+    default: []
+    label: Areas
+    description: 'Area labels and their badge colours, for example [{"name": "Work", "color": "blue"}]. Colours: blue, cyan, green, orange, purple, red, yellow.'
+  older_days:
+    type: int
+    default: 14
+    label: Older after (days)
+    description: Checklist lines older than this go to the collapsed Older section.
+  refresh_seconds:
+    type: int
+    default: 60
+    label: Refresh interval (seconds)
+    description: How often the pane refreshes and how long GitHub and worker results are cached (minimum 10).
+  history_days:
+    type: int
+    default: 90
+    label: Keep closed cards (days)
+    description: Closed cards and their history are deleted after this many days.
+  github_enabled:
+    type: bool
+    default: true
+    label: GitHub PR/CI
+    description: Show PR state and CI for cards that link a GitHub pull request. Uses the gh CLI when installed, otherwise the token below.
+  github_accounts:
+    type: list
+    default: []
+    label: GitHub accounts
+    description: 'gh logins, for example ["my-login", "my-work-login"]. The first one reads PR links that do not name an account.'
+  github_token:
+    type: secret
+    env: TASK_LIST_GITHUB_TOKEN
+    label: GitHub token
+    description: Read-only token, used only when the gh CLI is not installed.
+  subagents_enabled:
+    type: bool
+    default: true
+    label: Subagents
+    description: Show running subagents under Running (recorded with the subagent_start and subagent_stop hooks).
+  checklists:
+    type: list
+    default: []
+    label: Checklists
+    description: 'Markdown files whose "- [ ]" lines show as cards: [{"id": "inbox", "label": "Inbox", "path": "~/notes/inbox.md", "area": "", "columns": "", "ignore_fields": []}]. See the README for the line format.'
+  workers:
+    type: dict
+    default: {enabled: false}
+    label: External workers
+    description: 'A command that prints running workers as JSON, for example {"enabled": true, "command": ["my-tool", "ls", "--json"], "id_field": "id", "status_field": "status", "name_field": "name", "running_values": ["running"], "show_unlinked": true}. See the README.'
+  recheck_enabled:
+    type: bool
+    default: false
+    label: Scheduled recheck
+    description: Lets the recheck job run. Create the job with `hermes task-list recheck enable`; turning this off makes the job skip its runs.
+  recheck_schedule:
+    type: str
+    default: every 6h
+    label: Recheck schedule
+    description: Cron expression or interval for the recheck job. Run `hermes task-list recheck enable` again after a change.
+  recheck_model:
+    type: str
+    default: ""
+    label: Recheck model
+    description: Model for the recheck run; empty uses the profile's model. Run `hermes task-list recheck enable` again after a change.
+  recheck_provider:
+    type: str
+    default: ""
+    label: Recheck provider
+    description: Provider for the recheck model; empty uses the default.
+  recheck_deliver:
+    type: str
+    default: local
+    label: Recheck reply goes to
+    description: Delivery target of the recheck job's reply (local, origin, bot-chat, telegram, ...). Card changes show in the pane either way.
+  recheck_sources:
+    type: list
+    default: [cards]
+    label: Recheck sources
+    description: 'What the recheck job looks at: "cards" (agent cards with links) and checklist ids, for example ["cards", "inbox"].'
+  recheck_areas:
+    type: list
+    default: []
+    label: Recheck areas
+    description: Only recheck cards in these areas; empty means all.
+  recheck_max_cards:
+    type: int
+    default: 10
+    label: Recheck cards per run
+    description: Most cards checked in one recheck run (the ones unchanged longest go first).

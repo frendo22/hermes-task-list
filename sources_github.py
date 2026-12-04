@@ -1,0 +1,231 @@
+"""GitHub PR/CI source: live PR state and CI rollup for cards that link a pull request.
+
+With the ``gh`` CLI on PATH it runs ``gh pr view`` (an argv list, no shell). A card link's ``account``
+(or the first configured account) picks the login: its token from ``gh auth token --user <account>``
+is passed only in that one child's environment. Without ``gh`` it calls the GitHub REST API with the
+``TASK_LIST_GITHUB_TOKEN`` secret. Results are cached per PR for ``refresh_seconds``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Mapping, Optional
+
+from .store import ACCOUNT_RE, TaskListError
+
+PR_URL_RE = re.compile(r"https://github\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})/pull/(\d{1,10})(?:[/?#].*)?")
+CHILD_TIMEOUT: float = 20.0
+MAX_OUTPUT: int = 2_000_000
+API_ROOT: str = "https://api.github.com"
+FAILED: tuple[str, ...] = ("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR")
+PASSED: tuple[str, ...] = ("SUCCESS", "SKIPPED", "NEUTRAL")
+
+
+def parse_pr_url(url: str) -> Optional[tuple[str, str, int]]:
+    match = PR_URL_RE.fullmatch(url)
+    if not match:
+        return None
+    owner, repo, number = match.groups()
+    if owner in (".", "..") or repo in (".", ".."):
+        return None
+    return owner, repo, int(number)
+
+
+def ci_summary(conclusions: list[str]) -> str:
+    """``failed`` / ``green`` / ``running`` / ``no CI`` from check conclusions or states (upper case)."""
+    if not conclusions:
+        return "no CI"
+    if any(c in FAILED for c in conclusions):
+        return "CI failed"
+    if all(c in PASSED for c in conclusions):
+        return "CI green"
+    return "CI running"
+
+
+def run_child(args: list[str], env: Optional[dict[str, str]] = None) -> str:
+    """Run one child process with a timeout and an output cap; return stdout or raise."""
+    try:
+        done = subprocess.run(args, capture_output=True, timeout=CHILD_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired as exc:
+        raise TaskListError("source_error", f"{args[0]} timed out after {int(CHILD_TIMEOUT)} s") from exc
+    except OSError as exc:
+        raise TaskListError("source_error", f"could not run {args[0]}: {exc.strerror or exc}") from exc
+    if len(done.stdout) > MAX_OUTPUT:
+        raise TaskListError("source_error", f"{args[0]} printed more than 2 MB")
+    if done.returncode != 0:
+        lines: list[str] = (done.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        first_line: str = lines[0][:200] if lines else f"exit {done.returncode}"
+        raise TaskListError("source_error", f"{args[0]} failed: {first_line}")
+    return done.stdout.decode("utf-8", "replace")
+
+
+def _http_get_json(url: str, token: str) -> Any:
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "hermes-task-list",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=CHILD_TIMEOUT) as response:  # noqa: S310 (fixed https host)
+            return json.loads(response.read(MAX_OUTPUT))
+    except urllib.error.HTTPError as exc:
+        raise TaskListError("source_error", f"GitHub API returned {exc.code} for {url.removeprefix(API_ROOT)}") from exc
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise TaskListError("source_error", f"GitHub API request failed: {type(exc).__name__}") from exc
+
+
+class GitHubSource:
+    id: str = "github"
+    label: str = "GitHub"
+
+    def __init__(
+        self,
+        settings: Mapping[str, Any],
+        *,
+        which: Callable[[str], Optional[str]] = shutil.which,
+        runner: Callable[..., str] = run_child,
+        http_get_json: Callable[[str, str], Any] = _http_get_json,
+        token: Optional[Callable[[], str]] = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.accounts: list[str] = list(settings["github_accounts"])
+        self.ttl: int = settings["refresh_seconds"]
+        self._which = which
+        self._run = runner
+        self._get = http_get_json
+        self._token = token or _secret_token
+        self._clock = clock
+        self._cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any]]] = {}
+        self._account_tokens: dict[str, tuple[float, str]] = {}
+        self.last_error: str = ""
+
+    def mode(self) -> str:
+        if self._which("gh"):
+            return "gh"
+        if self._token():
+            return "token"
+        return ""
+
+    def update_settings(self, settings: Mapping[str, Any]) -> None:
+        self.accounts = list(settings["github_accounts"])
+        self.ttl = settings["refresh_seconds"]
+
+    def pr_facts(self, owner: str, repo: str, number: int, account: str) -> dict[str, Any]:
+        """``{state, ci, sha}`` with state open / draft / merged / closed; cached for ``refresh_seconds``."""
+        key: tuple[str, str, int, str] = (owner, repo, number, account)
+        hit = self._cache.get(key)
+        now: float = self._clock()
+        if hit and now - hit[0] < self.ttl:
+            return hit[1]
+        mode: str = self.mode()
+        if mode == "gh":
+            facts: dict[str, Any] = self._via_gh(owner, repo, number, account)
+        elif mode == "token":
+            facts = self._via_api(owner, repo, number)
+        else:
+            raise TaskListError("source_error", "gh is not installed and no GitHub token is set")
+        self._cache[key] = (now, facts)
+        return facts
+
+    def _gh_env(self, account: str) -> Optional[dict[str, str]]:
+        if not account:
+            return None
+        cached = self._account_tokens.get(account)
+        now: float = self._clock()
+        if cached and now - cached[0] < self.ttl:
+            token: str = cached[1]
+        else:
+            try:
+                token = self._run(["gh", "auth", "token", "--user", account]).strip()
+            except TaskListError as exc:
+                raise TaskListError("source_error", f"gh is not signed in for account {account}") from exc
+            self._account_tokens[account] = (now, token)
+        env: dict[str, str] = dict(os.environ)
+        env["GH_TOKEN"] = token
+        return env
+
+    def _via_gh(self, owner: str, repo: str, number: int, account: str) -> dict[str, Any]:
+        out: str = self._run(
+            ["gh", "pr", "view", str(number), "-R", f"{owner}/{repo}", "--json", "state,isDraft,headRefOid,statusCheckRollup"],
+            env=self._gh_env(account),
+        )
+        try:
+            data: Any = json.loads(out)
+        except ValueError as exc:
+            raise TaskListError("source_error", "gh printed something that is not JSON") from exc
+        checks: list[str] = [str(c.get("conclusion") or c.get("state") or c.get("status") or "").upper()
+                             for c in data.get("statusCheckRollup") or [] if isinstance(c, dict)]
+        state: str = "draft" if data.get("isDraft") and data.get("state") == "OPEN" else str(data.get("state", "")).lower()
+        return {"state": state, "ci": ci_summary(checks), "sha": str(data.get("headRefOid") or "")[:7]}
+
+    def _via_api(self, owner: str, repo: str, number: int) -> dict[str, Any]:
+        token: str = self._token()
+        pull: Any = self._get(f"{API_ROOT}/repos/{owner}/{repo}/pulls/{number}", token)
+        sha: str = str((pull.get("head") or {}).get("sha") or "")
+        if pull.get("merged_at"):
+            state = "merged"
+        elif pull.get("state") == "closed":
+            state = "closed"
+        else:
+            state = "draft" if pull.get("draft") else "open"
+        checks: list[str] = []
+        if sha:
+            runs: Any = self._get(f"{API_ROOT}/repos/{owner}/{repo}/commits/{sha}/check-runs?per_page=100", token)
+            for run in runs.get("check_runs") or []:
+                checks.append(str(run.get("conclusion") or run.get("status") or "").upper())
+            status: Any = self._get(f"{API_ROOT}/repos/{owner}/{repo}/commits/{sha}/status", token)
+            for item in status.get("statuses") or []:
+                checks.append(str(item.get("state") or "").upper())
+        return {"state": state, "ci": ci_summary(checks), "sha": sha[:7]}
+
+    def enrich(self, cards: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        """Live facts for cards with PR links. A PR whose lookup fails gets "PR status unavailable", and
+        the first error is kept in ``last_error`` so the pane can list the source problem."""
+        out: dict[str, list[dict[str, Any]]] = {}
+        first_error: Optional[TaskListError] = None
+        for card in cards:
+            for link in card.get("links") or []:
+                parsed = parse_pr_url(link.get("url", ""))
+                if not parsed:
+                    continue
+                account: str = link.get("account") or (self.accounts[0] if self.accounts else "")
+                if account and not ACCOUNT_RE.fullmatch(account):
+                    out.setdefault(card["id"], []).append({"text": "PR account invalid", "hint": None})
+                    continue
+                try:
+                    facts: dict[str, Any] = self.pr_facts(*parsed, account)
+                except TaskListError as exc:
+                    first_error = first_error or exc
+                    out.setdefault(card["id"], []).append({"text": "PR status unavailable", "hint": None})
+                    continue
+                parts: list[str] = [f"PR {facts['state']}"]
+                if facts["state"] in ("open", "draft"):
+                    parts.append(facts["ci"])
+                if facts["sha"]:
+                    parts.append(facts["sha"])
+                out.setdefault(card["id"], []).append({
+                    "text": " · ".join(parts),
+                    "hint": "done" if facts["state"] == "merged" else None,
+                    "pr": {"repo": f"{parsed[0]}/{parsed[1]}", "number": parsed[2], **facts},
+                })
+        self.last_error = first_error.message if first_error is not None else ""
+        return out
+
+
+def _secret_token() -> str:
+    try:
+        from agent.secret_scope import get_secret
+
+        from .settings import GITHUB_TOKEN_ENV
+
+        return (get_secret(GITHUB_TOKEN_ENV) or "").strip()
+    except Exception:
+        return ""
