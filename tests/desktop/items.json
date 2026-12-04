@@ -1,0 +1,19 @@
+{
+  "generated_at": 1796400000,
+  "refresh_seconds": 60,
+  "sections": [{"id": "inbox", "label": "Inbox"}, {"id": "home", "label": "Home"}],
+  "sources": [
+    {"id": "github", "label": "GitHub", "ok": false, "error": "gh is not signed in for account octo-work"},
+    {"id": "checklist:inbox", "label": "Inbox", "ok": true}
+  ],
+  "items": [
+    {"id": "approve-reply", "title": "Approve the reply to the vendor", "area": "Work", "area_color": "blue", "state": "needs-you", "stored_state": "needs-you", "next": "You: approve or edit the draft", "detail": "Hi, thanks for the quote. We will go ahead.", "links": [{"label": "Mail", "url": "https://mail.example.com/thread/1"}], "live": "", "source": "agent", "readonly": false, "rev": 2, "group": "", "date": "", "age_days": null, "older": false},
+    {"id": "fix-login", "title": "Fix the login bug", "area": "Work", "area_color": "blue", "state": "running", "stored_state": "waiting", "next": "Worker: write the regression test", "detail": "", "links": [{"label": "PR #3", "url": "https://github.com/octo/app/pull/3"}], "live": "PR open · CI failed · 3f2a1b0 · worker running", "source": "agent", "readonly": false, "rev": 4, "group": "", "date": "", "age_days": null, "older": false},
+    {"id": "worker-abc123", "title": "Refactor the importer", "area": "Home", "area_color": "", "state": "running", "stored_state": "running", "next": "", "detail": "", "links": [], "live": "worker running · abc123de", "source": "workers", "readonly": true, "rev": 0, "group": "", "date": "", "age_days": null, "older": false},
+    {"id": "book-dentist", "title": "Book the dentist", "area": "Home", "area_color": "orange", "state": "waiting", "stored_state": "waiting", "next": "Clinic: call back with a date", "detail": "", "links": [], "live": "", "source": "agent", "readonly": false, "rev": 1, "group": "", "date": "", "age_days": null, "older": false},
+    {"id": "ship-release", "title": "Ship release 1.2", "area": "", "area_color": "", "state": "done", "stored_state": "running", "next": "", "detail": "", "links": [], "live": "PR merged · 9a8b7c6", "source": "agent", "readonly": false, "rev": 3, "group": "", "date": "", "age_days": null, "older": false},
+    {"id": "inbox-1a2b3c4d", "title": "Reply to the newsletter question", "area": "Work", "area_color": "blue", "state": "open", "stored_state": "open", "next": "asked twice", "detail": "2026-12-01 | Work | Reply to the newsletter question | asked twice", "links": [], "live": "Inbox · since 2026-12-01 (3d)", "source": "checklist:inbox", "readonly": false, "rev": 0, "group": "inbox", "date": "2026-12-01", "age_days": 3, "older": false},
+    {"id": "home-5e6f7a8b", "title": "Renew the parking permit", "area": "", "area_color": "", "state": "open", "stored_state": "open", "next": "", "detail": "Renew the parking permit", "links": [], "live": "Home · nudge 2026-12-10", "source": "checklist:home", "readonly": false, "rev": 0, "group": "home", "date": "2026-12-10", "age_days": null, "older": false},
+    {"id": "inbox-9c8d7e6f", "title": "Old question about invoices", "area": "Work", "area_color": "blue", "state": "open", "stored_state": "open", "next": "", "detail": "2026-11-01 | Work | Old question about invoices", "links": [], "live": "Inbox · since 2026-11-01 (33d)", "source": "checklist:inbox", "readonly": false, "rev": 0, "group": "inbox", "date": "2026-11-01", "age_days": 33, "older": true}
+  ]
+}
