@@ -190,7 +190,7 @@ class WorkersTest(unittest.TestCase):
         self.assertEqual(source.cards(source.snapshot(), set()), [])
 
     def test_disabled_without_command(self) -> None:
-        settings = settings_mod.load_settings({"workers": {"enabled": True, "command": "paseo ls"}})
+        settings = settings_mod.load_settings({"workers": {"enabled": True, "command": "my-worker-tool ls"}})
         self.assertFalse(settings["workers"]["enabled"])
 
 
