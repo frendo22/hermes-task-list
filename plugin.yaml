@@ -1,5 +1,5 @@
 name: task-list
-version: 1.0.0
+version: 1.0.1
 description: "Task List: a desktop pane of open work that your agent keeps current with the task_list tool, with GitHub PR/CI, subagent, checklist and external-worker sources."
 author: frendo22
 requires_hermes: ">=0.23.6"

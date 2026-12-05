@@ -2,7 +2,7 @@
   "name": "task-list",
   "label": "Task List",
   "description": "Backend for the desktop Task List pane.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "tab": { "hidden": true },
   "api": "plugin_api.py"
 }

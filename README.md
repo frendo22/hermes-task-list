@@ -205,6 +205,11 @@ Pane tests run inside the desktop app's vitest setup; see the header of `tests/d
 
 ## Changes
 
+### 1.0.1
+
+- Token mode (no `gh` CLI): requests to the GitHub API follow redirects only to
+  `https://api.github.com`, so `TASK_LIST_GITHUB_TOKEN` is never sent to another host.
+
 ### 1.0.0
 
 - First public version: `task_list` tool, per-profile SQLite store, sources (GitHub PR/CI, subagents,
