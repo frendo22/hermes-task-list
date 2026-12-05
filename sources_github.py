@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Mapping, Optional
 
@@ -28,7 +29,8 @@ CHILD_TIMEOUT: float = 20.0
 # All PR lookups of one pane refresh together; the rest wait for the next refresh.
 SOURCE_BUDGET: float = 20.0
 MAX_OUTPUT: int = 2_000_000
-API_ROOT: str = "https://api.github.com"
+API_HOST: str = "api.github.com"
+API_ROOT: str = f"https://{API_HOST}"
 FAILED: tuple[str, ...] = ("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR")
 PASSED: tuple[str, ...] = ("SUCCESS", "SKIPPED", "NEUTRAL")
 
@@ -73,6 +75,19 @@ def run_child(args: list[str], env: Optional[dict[str, str]] = None) -> str:
     return done.stdout.decode("utf-8", "replace")
 
 
+class _GitHubOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to https://api.github.com. urllib copies every header, the token too,
+    to the redirect target, so a redirect anywhere else is refused."""
+
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any,
+                         newurl: str) -> Optional[urllib.request.Request]:
+        target: urllib.parse.SplitResult = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.netloc != API_HOST:
+            fp.close()
+            raise TaskListError("source_error", f"GitHub API redirected ({code}) away from {API_ROOT}; not followed")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _http_get_json(url: str, token: str) -> Any:
     request = urllib.request.Request(url, headers={
         "Accept": "application/vnd.github+json",
@@ -80,8 +95,9 @@ def _http_get_json(url: str, token: str) -> Any:
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "hermes-task-list",
     })
+    opener: urllib.request.OpenerDirector = urllib.request.build_opener(_GitHubOnlyRedirects)
     try:
-        with urllib.request.urlopen(request, timeout=CHILD_TIMEOUT) as response:  # noqa: S310 (fixed https host)
+        with opener.open(request, timeout=CHILD_TIMEOUT) as response:
             return json.loads(response.read(MAX_OUTPUT))
     except urllib.error.HTTPError as exc:
         raise TaskListError("source_error", f"GitHub API returned {exc.code} for {url.removeprefix(API_ROOT)}") from exc

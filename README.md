@@ -180,7 +180,8 @@ for `history_days`.
   a PR. No telemetry.
 - **Credentials:** `gh` uses its own stored logins; the plugin reads the token of the login a card names
   with `gh auth token` and passes it only to that one `gh` child process. In token mode it reads
-  `TASK_LIST_GITHUB_TOKEN` through Hermes's secret scope. Tokens are never stored, logged or shown.
+  `TASK_LIST_GITHUB_TOKEN` through Hermes's secret scope and sends it only to `https://api.github.com`;
+  a redirect to any other address is refused. Tokens are never stored, logged or shown.
 - **Hooks:** `subagent_start`, `subagent_stop` (record runs; never block or raise).
 - **Untrusted text:** checklist lines, PR data and worker names are shown as plain text; links open only
   if they are `http(s)`. The recheck prompt marks card text as data, leaves out `detail` and cuts

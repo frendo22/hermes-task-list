@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import datetime
+import http.server
+import io
 import json
 import os
 import stat
 import tempfile
+import threading
 import unittest
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from support import HomeTestCase, submodule
 
@@ -141,6 +146,43 @@ class GitHubTest(unittest.TestCase):
         live = source.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3"}]}])
         self.assertEqual(live["a"][0]["text"], "PR open · CI running · abcdef1")
         self.assertEqual({t for _, t in seen}, {"secret"})
+
+    def test_token_is_not_sent_across_redirects(self) -> None:
+        seen = []
+
+        class Redirecting(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen.append((self.path, self.headers.get("Authorization")))
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Redirecting)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}):
+                with self.assertRaises(TaskListError) as caught:
+                    github_mod._http_get_json(f"http://127.0.0.1:{server.server_port}/repos/o/r/pulls/3", "secret")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        self.assertIn("not followed", caught.exception.message)
+        self.assertEqual(seen, [("/repos/o/r/pulls/3", "Bearer secret")])
+
+        handler = github_mod._GitHubOnlyRedirects()
+        request = urllib.request.Request(f"{github_mod.API_ROOT}/repos/o/r/pulls/3", headers={"Authorization": "Bearer secret"})
+        followed = handler.redirect_request(request, io.BytesIO(), 301, "Moved", {}, f"{github_mod.API_ROOT}/repositories/1/pulls/3")
+        self.assertEqual(followed.get_header("Authorization"), "Bearer secret")
+        for target in ("https://evil.example/x", "http://api.github.com/x", "https://api.github.com.evil.example/x",
+                       "https://user@api.github.com/x", "https://api.github.com:8443/x"):
+            with self.assertRaises(TaskListError, msg=target):
+                handler.redirect_request(request, io.BytesIO(), 302, "Found", {}, target)
 
     def test_real_child_process_with_a_fake_gh(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
