@@ -1,8 +1,8 @@
 """GitHub PR/CI source: live PR state and CI rollup for cards that link a pull request.
 
-With the ``gh`` CLI on PATH it runs ``gh pr view`` (an argv list, no shell). A card link's ``account``
-(or the first configured account) picks the login: its token from ``gh auth token --user <account>``
-is passed only in that one child's environment. Without ``gh`` it calls the GitHub REST API with the
+With the ``gh`` CLI on PATH it runs ``gh pr view`` (an argv list, no shell, a minimal environment). A
+card link's ``account`` (or the first configured account) picks the login: its token from
+``gh auth token --user <account>`` is passed only in that one child's environment. Without ``gh`` it calls the GitHub REST API with the
 ``TASK_LIST_GITHUB_TOKEN`` secret. Results are cached per PR for ``refresh_seconds``.
 """
 
@@ -31,6 +31,20 @@ SOURCE_BUDGET: float = 20.0
 MAX_OUTPUT: int = 2_000_000
 API_HOST: str = "api.github.com"
 API_ROOT: str = f"https://{API_HOST}"
+# Environment variables a gh child gets: what gh needs to find its config and stored logins (the
+# system keyring included; DISPLAY for D-Bus autolaunch without a session bus), reach GitHub through
+# a proxy and use the user's locale. Hermes's other variables, its secrets among them, stay out of
+# the child.
+GH_ENV_NAMES: frozenset[str] = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP",
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS", "DISPLAY",
+    "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+    "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "LANG", "LANGUAGE",
+    "SYSTEMROOT", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "PATHEXT",
+})
 FAILED: tuple[str, ...] = ("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR")
 PASSED: tuple[str, ...] = ("SUCCESS", "SKIPPED", "NEUTRAL")
 
@@ -73,6 +87,16 @@ def run_child(args: list[str], env: Optional[dict[str, str]] = None) -> str:
             first_line = lines[0][:200]
         raise TaskListError("source_error", f"{args[0]} failed: {first_line}")
     return done.stdout.decode("utf-8", "replace")
+
+
+def gh_child_env(token: str = "") -> dict[str, str]:
+    """The environment for a gh child: only the ``GH_ENV_NAMES`` and ``LC_*`` variables of this process,
+    with ``GH_TOKEN`` set to ``token`` when one is given."""
+    env: dict[str, str] = {name: value for name, value in os.environ.items()
+                           if name in GH_ENV_NAMES or name.startswith("LC_")}
+    if token:
+        env["GH_TOKEN"] = token
+    return env
 
 
 class _GitHubOnlyRedirects(urllib.request.HTTPRedirectHandler):
@@ -171,22 +195,20 @@ class GitHubSource:
         self._cache[key] = (now, facts)
         return facts
 
-    def _gh_env(self, account: str) -> Optional[dict[str, str]]:
+    def _gh_env(self, account: str) -> dict[str, str]:
         if not account:
-            return None
+            return gh_child_env()
         cached = self._account_tokens.get(account)
         now: float = self._clock()
         if cached and now - cached[0] < self.ttl:
             token: str = cached[1]
         else:
             try:
-                token = self._run(["gh", "auth", "token", "--user", account]).strip()
+                token = self._run(["gh", "auth", "token", "--user", account], env=gh_child_env()).strip()
             except TaskListError as exc:
                 raise TaskListError("source_error", f"gh is not signed in for account {account}") from exc
             self._account_tokens[account] = (now, token)
-        env: dict[str, str] = dict(os.environ)
-        env["GH_TOKEN"] = token
-        return env
+        return gh_child_env(token)
 
     def _via_gh(self, owner: str, repo: str, number: int, account: str) -> dict[str, Any]:
         out: str = self._run(

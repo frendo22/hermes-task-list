@@ -179,7 +179,9 @@ for `history_days`.
 - **Network:** only GitHub (through `gh`, or `api.github.com` with your token), only for cards that link
   a PR. No telemetry.
 - **Credentials:** `gh` uses its own stored logins; the plugin reads the token of the login a card names
-  with `gh auth token` and passes it only to that one `gh` child process. In token mode it reads
+  with `gh auth token` and passes it only to that one `gh` child process. `gh` children get only the variables `gh` needs (`PATH`, `HOME`, user and temp dirs,
+  XDG, D-Bus and `DISPLAY` for the keyring, `GH_CONFIG_DIR`, `GH_TOKEN`/`GITHUB_TOKEN`, proxy, CA and locale),
+  not the rest of Hermes's environment. In token mode it reads
   `TASK_LIST_GITHUB_TOKEN` through Hermes's secret scope and sends it only to `https://api.github.com`;
   a redirect to any other address is refused. Tokens are never stored, logged or shown.
 - **Hooks:** `subagent_start`, `subagent_stop` (record runs; never block or raise).

@@ -111,6 +111,28 @@ class GitHubTest(unittest.TestCase):
         none.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3"}]}])
         self.assertEqual(none.last_error, "gh is not installed and no GitHub token is set")
 
+    def test_gh_children_get_a_minimal_environment(self) -> None:
+        envs = []
+
+        def runner(args, env=None):
+            envs.append(env)
+            if args[1] == "auth":
+                return "tok-octo\n"
+            return gh_pr()
+
+        outside = {"PATH": "/usr/bin", "HOME": "/home/u", "GH_CONFIG_DIR": "/home/u/.gh", "LC_ALL": "sl_SI.UTF-8",
+                   "HTTPS_PROXY": "http://proxy.example:3128", "OPENAI_API_KEY": "sk-not-for-gh",
+                   "TASK_LIST_GITHUB_TOKEN": "not-for-gh"}
+        with mock.patch.dict(os.environ, outside, clear=True):
+            source = github_mod.GitHubSource(self.settings(github_accounts=["octo"]), which=lambda n: "gh", runner=runner)
+            source.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3"}]}])
+            source.update_settings(self.settings())
+            source.enrich([{"id": "b", "links": [{"url": "https://github.com/o/r/pull/4"}]}])
+        kept = {"PATH": "/usr/bin", "HOME": "/home/u", "GH_CONFIG_DIR": "/home/u/.gh", "LC_ALL": "sl_SI.UTF-8",
+                "HTTPS_PROXY": "http://proxy.example:3128"}
+        # gh auth token --user octo, gh pr view with octo's token, gh pr view with no account
+        self.assertEqual(envs, [kept, {**kept, "GH_TOKEN": "tok-octo"}, kept])
+
     def test_failures_are_cached_and_the_source_has_a_time_budget(self) -> None:
         now = [0.0]
         runner = FakeRunner({"gh pr view": TaskListError("source_error", "gh timed out after 20 s")})
@@ -188,16 +210,17 @@ class GitHubTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "gh"
             fake.write_text("#!/bin/sh\nif [ \"$1\" = auth ]; then echo tok; exit 0; fi\n"
+                            f"env > '{tmp}/env.txt'\n"
                             f"echo '{gh_pr('OPEN', checks=['SUCCESS'])}'\n")
             fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-            old_path = os.environ["PATH"]
-            os.environ["PATH"] = f"{tmp}{os.pathsep}{old_path}"
-            try:
+            with mock.patch.dict(os.environ, {"PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}",
+                                              "TASK_LIST_TEST_SECRET": "not-for-gh"}):
                 source = github_mod.GitHubSource(self.settings(github_accounts=["octo"]))
                 live = source.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3"}]}])
-            finally:
-                os.environ["PATH"] = old_path
+            child_env = (Path(tmp) / "env.txt").read_text()
         self.assertEqual(live["a"][0]["text"], "PR open · CI green · 3f2a1b0")
+        self.assertIn("GH_TOKEN=tok\n", child_env)
+        self.assertNotIn("TASK_LIST_TEST_SECRET", child_env)
 
 
 class WorkersTest(unittest.TestCase):
