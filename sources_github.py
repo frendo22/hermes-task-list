@@ -1,8 +1,9 @@
 """GitHub PR/CI source: live PR state and CI rollup for cards that link a pull request.
 
 With the ``gh`` CLI on PATH it runs ``gh pr view`` (an argv list, no shell, a minimal environment). A
-card link's ``account`` (or the first configured account) picks the login: its token from
-``gh auth token --user <account>`` is passed only in that one child's environment. Without ``gh`` it calls the GitHub REST API with the
+card link's ``account`` (or the first configured account) picks the login; a link account must be in
+``github_accounts``. Its token from ``gh auth token --user <account>`` is passed only in that one
+child's environment. Without ``gh`` it calls the GitHub REST API with the
 ``TASK_LIST_GITHUB_TOKEN`` secret. Results are cached per PR for ``refresh_seconds``.
 """
 
@@ -172,6 +173,9 @@ class GitHubSource:
         for ``refresh_seconds``. Past ``deadline`` (a ``clock`` value) only cached results are returned."""
         if account and not ACCOUNT_RE.fullmatch(account):
             raise TaskListError("invalid_args", f"GitHub account {account!r} is not a valid login")
+        if account and account not in self.accounts:
+            raise TaskListError("invalid_args", f"GitHub account {account} is not in the GitHub accounts setting; "
+                                                "add it in Settings → Plugins → Task List to read PRs with it")
         key: tuple[str, str, int, str] = (owner, repo, number, account)
         hit = self._cache.get(key)
         now: float = self._clock()

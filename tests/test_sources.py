@@ -76,7 +76,7 @@ class GitHubTest(unittest.TestCase):
 
     def test_gh_mode_with_accounts_and_cache(self) -> None:
         runner = FakeRunner({"gh auth token": "tok-work\n", "gh pr view": gh_pr(checks=["SUCCESS", "FAILURE"])})
-        source = github_mod.GitHubSource(self.settings(github_accounts=["octo-default"]), which=lambda n: "/usr/bin/gh",
+        source = github_mod.GitHubSource(self.settings(github_accounts=["octo-default", "octo-work"]), which=lambda n: "/usr/bin/gh",
                                          runner=runner, clock=lambda: 100.0)
         cards = [{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3", "account": "octo-work"}]},
                  {"id": "b", "links": [{"url": "https://github.com/o/r/pull/3", "account": "octo-work"}, {"url": "https://example.com"}]}]
@@ -103,13 +103,28 @@ class GitHubTest(unittest.TestCase):
 
     def test_failures_are_reported_not_raised(self) -> None:
         runner = FakeRunner({"gh auth token": TaskListError("source_error", "gh failed: no account")})
-        source = github_mod.GitHubSource(self.settings(), which=lambda n: "gh", runner=runner)
+        source = github_mod.GitHubSource(self.settings(github_accounts=["ghost"]), which=lambda n: "gh", runner=runner)
         live = source.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3", "account": "ghost"}]}])
         self.assertEqual(live["a"][0]["text"], "PR status unavailable")
         self.assertEqual(source.last_error, "gh is not signed in for account ghost")
         none = github_mod.GitHubSource(self.settings(), which=lambda n: None, runner=runner, token=lambda: "")
         none.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3"}]}])
         self.assertEqual(none.last_error, "gh is not installed and no GitHub token is set")
+
+    def test_link_account_must_be_in_github_accounts(self) -> None:
+        for accounts in ([], ["octo"]):
+            runner = FakeRunner({"gh auth token": "t", "gh pr view": gh_pr()})
+            source = github_mod.GitHubSource(self.settings(github_accounts=accounts), which=lambda n: "gh", runner=runner)
+            live = source.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3", "account": "stranger"}]}])
+            self.assertEqual(live["a"][0]["text"], "PR status unavailable")
+            self.assertIn("GitHub account stranger is not in the GitHub accounts setting", source.last_error)
+            self.assertEqual(runner.calls, [])  # no gh auth token for a login the user did not list
+        runner = FakeRunner({"gh auth token": "t", "gh pr view": gh_pr()})
+        source = github_mod.GitHubSource(self.settings(github_accounts=["octo"]), which=lambda n: "gh", runner=runner)
+        live = source.enrich([{"id": "a", "links": [{"url": "https://github.com/o/r/pull/3", "account": "octo"}]}])
+        self.assertEqual(live["a"][0]["text"], "PR open · no CI · 3f2a1b0")
+        with self.assertRaises(TaskListError):
+            source.pr_facts("o", "r", 3, "stranger")
 
     def test_gh_children_get_a_minimal_environment(self) -> None:
         envs = []

@@ -44,12 +44,12 @@ TOOL_SCHEMA: dict[str, Any] = {
                 "type": "array", "description": "Links for add: [{label, url, account?}]; url must be http(s).",
                 "items": {"type": "object", "properties": {
                     "label": {"type": "string"}, "url": {"type": "string"},
-                    "account": {"type": "string", "description": "GitHub login that reads this PR."}},
+                    "account": {"type": "string", "description": "GitHub login that reads this PR; must be in the github_accounts setting."}},
                     "required": ["url"]},
             },
             "url": {"type": "string", "description": "link: URL to add (or remove). A GitHub PR URL turns on PR/CI tracking."},
             "label": {"type": "string", "description": "link: label for the URL."},
-            "account": {"type": "string", "description": "link: GitHub login that reads the PR, when several are configured."},
+            "account": {"type": "string", "description": "link: GitHub login that reads the PR, when several are configured; must be in the github_accounts setting."},
             "worker": {
                 "type": "object", "description": "External worker or subagent doing the work: {source: workers|subagents, id: id or id prefix}.",
                 "properties": {"source": {"type": "string", "enum": ["workers", "subagents"]}, "id": {"type": "string"}},

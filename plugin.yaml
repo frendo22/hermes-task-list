@@ -39,7 +39,7 @@ config_schema:
     type: list
     default: []
     label: GitHub accounts
-    description: 'gh logins, for example ["my-login", "my-work-login"]. The first one reads PR links that do not name an account.'
+    description: 'gh logins, for example ["my-login", "my-work-login"]. The first one reads PR links that do not name an account. A link that names an account must name one of these.'
   github_token:
     type: secret
     env: TASK_LIST_GITHUB_TOKEN

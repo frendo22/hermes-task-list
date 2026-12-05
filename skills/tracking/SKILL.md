@@ -36,9 +36,9 @@ Do not add cards for questions you answer in the same turn.
 3. `next` is one line: the next concrete step and who owns it.
 4. Before you call something "waiting for your OK", check the destination: the user may have sent
    or answered it already.
-5. Links: add the PR URL with `link` (with `account` when several GitHub accounts are set up), and a
-   `worker` reference (`{source: "workers", id: <id or prefix>}`) when an external worker does the
-   work. A running worker shows the card under Running.
+5. Links: add the PR URL with `link` (with `account`, one of the GitHub accounts in the settings, when
+   several are set up), and a `worker` reference (`{source: "workers", id: <id or prefix>}`) when an
+   external worker does the work. A running worker shows the card under Running.
 6. A message that starts with `[task #<id>: …]` refers to that card. Look it up with
    `list` and `id: <id>` before acting.
 7. Close with `close`, `outcome: done` or `cancelled`, and a short `note` saying why. Checklist lines

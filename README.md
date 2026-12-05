@@ -92,7 +92,7 @@ the GitHub token is stored in `.env`.
 | `refresh_seconds` | 60 | Pane refresh and GitHub/worker cache (minimum 10). |
 | `history_days` | 90 | How long closed cards and their history are kept. |
 | `github_enabled` | true | GitHub PR/CI source. |
-| `github_accounts` | `[]` | `gh` logins; the first one reads PR links that name no `account`. |
+| `github_accounts` | `[]` | `gh` logins; the first one reads PR links that name no `account`. A link's `account` must be in this list. |
 | `github_token` | – | Secret (`TASK_LIST_GITHUB_TOKEN`), used only when `gh` is not installed. |
 | `subagents_enabled` | true | Subagent hooks and cards. |
 | `checklists` | `[]` | Checklist files, see below. |
@@ -179,7 +179,8 @@ for `history_days`.
 - **Network:** only GitHub (through `gh`, or `api.github.com` with your token), only for cards that link
   a PR. No telemetry.
 - **Credentials:** `gh` uses its own stored logins; the plugin reads the token of the login a card names
-  with `gh auth token` and passes it only to that one `gh` child process. `gh` children get only the variables `gh` needs (`PATH`, `HOME`, user and temp dirs,
+  (only logins listed in `github_accounts`) with `gh auth token` and passes it only to that one `gh`
+  child process. `gh` children get only the variables `gh` needs (`PATH`, `HOME`, user and temp dirs,
   XDG, D-Bus and `DISPLAY` for the keyring, `GH_CONFIG_DIR`, `GH_TOKEN`/`GITHUB_TOKEN`, proxy, CA and locale),
   not the rest of Hermes's environment. In token mode it reads
   `TASK_LIST_GITHUB_TOKEN` through Hermes's secret scope and sends it only to `https://api.github.com`;
