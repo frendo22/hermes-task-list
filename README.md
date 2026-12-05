@@ -208,6 +208,13 @@ Pane tests run inside the desktop app's vitest setup; see the header of `tests/d
 
 ## Changes
 
+### 1.0.2
+
+- `gh` runs with a minimal environment (what `gh` needs for its config, keyring, proxy and locale)
+  instead of all of Hermes's environment.
+- A PR link's `account` must be listed in `github_accounts`; other logins are refused with a
+  message in the pane.
+
 ### 1.0.1
 
 - Token mode (no `gh` CLI): requests to the GitHub API follow redirects only to

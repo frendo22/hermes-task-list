@@ -1,7 +1,7 @@
 ---
 name: tracking
 description: "Use when work starts, changes state, waits on the user, or finishes. Keep the Task List current."
-version: 1.0.0
+version: 1.0.2
 metadata:
   hermes:
     tags: [tasks, status, overview]
